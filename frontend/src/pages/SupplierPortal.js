@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { onAuthStateChanged, signOut } from 'firebase/auth';
-import { collection, doc, onSnapshot, query, where } from 'firebase/firestore';
+import { collection, doc, onSnapshot, query, serverTimestamp, updateDoc, where } from 'firebase/firestore';
 import { auth, db } from '../firebase/firebase';
 import logoTop from '../assets/logo-top.png';
 import bannerHero from '../assets/supplier-hero.png';
@@ -26,12 +26,58 @@ const getRequestStatus = (status = '') => {
   return { label: 'පොරොත්තුවෙන්', className: 'pending' };
 };
 
+const getTodayDateValue = () => {
+  const today = new Date();
+  const month = String(today.getMonth() + 1).padStart(2, '0');
+  const day = String(today.getDate()).padStart(2, '0');
+  return `${today.getFullYear()}-${month}-${day}`;
+};
+
+const normalizeIngredientName = (name) =>
+  String(name || '').trim().replace(/\s+/g, ' ').toLocaleLowerCase();
+
+const getRequestedIngredients = (request) => {
+  const requestIngredients = Array.isArray(request.ingredients)
+    ? request.ingredients.filter((ingredient) => ingredient?.name)
+    : [];
+
+  if (request.requestType === 'ingredient') {
+    const ingredient = requestIngredients[0];
+    const name = ingredient?.name || request.ingredientNames?.[0] || request.ingredientName || request.itemName;
+    return name ? [{
+      name,
+      requestedQuantity: request.quantity ?? ingredient?.quantity ?? null,
+      unit: request.unit || ingredient?.unit || ''
+    }] : [];
+  }
+
+  if (requestIngredients.length > 0) {
+    return requestIngredients.map((ingredient) => ({
+      name: ingredient.name,
+      requestedQuantity: ingredient.quantity ?? null,
+      unit: ingredient.unit || ''
+    }));
+  }
+
+  return (request.ingredientNames || []).map((name) => ({
+    name,
+    requestedQuantity: null,
+    unit: ''
+  }));
+};
+
 export default function SupplierPortal() {
   const navigate = useNavigate();
   const [supplier, setSupplier] = useState(null);
   const [requests, setRequests] = useState([]);
   const [activeSection, setActiveSection] = useState('dashboard');
   const [error, setError] = useState('');
+  const [responseRequestId, setResponseRequestId] = useState('');
+  const [expandedAdminAmountsRequestId, setExpandedAdminAmountsRequestId] = useState('');
+  const [responseIngredients, setResponseIngredients] = useState([]);
+  const [proposedDeliveryDate, setProposedDeliveryDate] = useState('');
+  const [supplierNote, setSupplierNote] = useState('');
+  const [savingResponseId, setSavingResponseId] = useState('');
 
   useEffect(() => {
     let unsubscribeSupplier;
@@ -85,7 +131,8 @@ export default function SupplierPortal() {
   }, [navigate]);
 
   const pendingCount = requests.filter((request) =>
-    ['pending', 'approved'].includes(getRequestStatus(request.status).className)
+    ['pending', 'approved'].includes(getRequestStatus(request.status).className) &&
+    !request.supplierResponse
   ).length;
   const completedCount = requests.filter((request) =>
     getRequestStatus(request.status).className === 'completed'
@@ -104,6 +151,79 @@ export default function SupplierPortal() {
     } catch (logoutError) {
       console.error('Error signing out supplier:', logoutError);
       setError('පිටවීමේදී දෝෂයක් ඇති විය. නැවත උත්සාහ කරන්න.');
+    }
+  };
+
+  const openSupplierResponse = (request) => {
+    const requestedIngredients = getRequestedIngredients(request);
+    const savedIngredients = request.supplierResponse?.ingredients || [];
+    const adminEstimateIngredients = request.productionEstimate?.ingredientAmounts || [];
+    setResponseRequestId(request.id);
+    setResponseIngredients(requestedIngredients.map((ingredient) => {
+      const savedIngredient = savedIngredients.find((saved) => saved.name === ingredient.name);
+      const adminEstimateIngredient = adminEstimateIngredients.find((estimated) =>
+        normalizeIngredientName(estimated.name) === normalizeIngredientName(ingredient.name)
+      );
+      return {
+        ...ingredient,
+        adminEstimateQuantity: adminEstimateIngredient?.quantity ?? null,
+        adminEstimateUnit: adminEstimateIngredient?.unit || ingredient.unit || '',
+        availableQuantity: savedIngredient?.quantity == null ? '' : String(savedIngredient.quantity)
+      };
+    }));
+    const requestedDate = request.supplierResponse?.proposedDeliveryDate || formatDate(request.expectedDate);
+    setProposedDeliveryDate(
+      requestedDate !== '—' && requestedDate >= getTodayDateValue()
+        ? requestedDate
+        : getTodayDateValue()
+    );
+    setSupplierNote(request.supplierResponse?.note || '');
+    setError('');
+  };
+
+  const handleSupplierResponseSubmit = async (event, request) => {
+    event.preventDefault();
+    if (responseIngredients.length === 0) {
+      setError('මෙම ඉල්ලීමට අමුද්‍රව්‍ය විස්තර නොමැත. පරිපාලක අමතන්න.');
+      return;
+    }
+    if (!proposedDeliveryDate) {
+      setError('සැපයිය හැකි දිනය තෝරන්න.');
+      return;
+    }
+
+    const hasInvalidQuantity = responseIngredients.some((ingredient) =>
+      String(ingredient.availableQuantity).trim() === '' ||
+      !Number.isFinite(Number(ingredient.availableQuantity)) ||
+      Number(ingredient.availableQuantity) < 0
+    );
+    if (hasInvalidQuantity) {
+      setError('සෑම අමුද්‍රව්‍යයකටම සැපයිය හැකි ප්‍රමාණය ඇතුළත් කරන්න. ලබාදිය නොහැකි නම් 0 ඇතුළත් කරන්න.');
+      return;
+    }
+
+    setSavingResponseId(request.id);
+    setError('');
+    try {
+      await updateDoc(doc(db, 'supplier_requests', request.id), {
+        supplierResponse: {
+          ingredients: responseIngredients.map((ingredient) => ({
+            name: ingredient.name,
+            quantity: Number(ingredient.availableQuantity),
+            unit: ingredient.unit || ''
+          })),
+          proposedDeliveryDate,
+          note: supplierNote.trim(),
+          respondedAt: serverTimestamp()
+        },
+        updatedAt: serverTimestamp()
+      });
+      setResponseRequestId('');
+    } catch (responseError) {
+      console.error('Error sending supplier availability response:', responseError);
+      setError('ඔබගේ ප්‍රතිචාරය පරිපාලක වෙත යැවීමට නොහැකි විය. නැවත උත්සාහ කරන්න.');
+    } finally {
+      setSavingResponseId('');
     }
   };
 
@@ -191,6 +311,13 @@ export default function SupplierPortal() {
               </div>
               <div className="supplier-table-wrap">
                 <table className="supplier-request-table">
+                  <colgroup>
+                    <col style={{ width: '125px' }} />
+                    <col style={{ width: '330px' }} />
+                    {showQuantityColumn && <col style={{ width: '130px' }} />}
+                    <col style={{ width: '140px' }} />
+                    <col style={{ width: '210px' }} />
+                  </colgroup>
                   <thead>
                     <tr>
                       <th>ඉල්ලීම් අංකය</th>
@@ -203,28 +330,185 @@ export default function SupplierPortal() {
                   <tbody>
                     {requests.length ? requests.map((request) => {
                       const status = getRequestStatus(request.status);
-                      const ingredientNames = Array.isArray(request.ingredientNames)
-                        ? request.ingredientNames
-                        : null;
-                      const ingredientDetails = Array.isArray(request.ingredients)
-                        ? request.ingredients.filter((ingredient) => ingredient?.name)
-                        : [];
+                      const requestedIngredients = getRequestedIngredients(request);
+                      const adminProvidedIngredients = request.productionEstimate?.ingredientAmounts || [];
+                      const supplierResponse = request.supplierResponse;
                       return (
-                        <tr key={request.id}>
-                          <td>{request.requestNumber || request.code || request.id}</td>
-                          <td>{ingredientDetails.length
-                            ? ingredientDetails.map((ingredient) =>
-                              `${ingredient.name}${ingredient.quantity != null ? ` ${ingredient.quantity}${ingredient.unit || ''}` : ''}`
-                            ).join(', ')
-                            : ingredientNames
-                              ? ingredientNames.join(', ')
-                              : request.ingredientName || request.ingredient || request.itemName || '—'}</td>
-                          {showQuantityColumn && (
-                            <td>{request.quantity != null ? `${request.quantity} ${request.unit || ''}` : '—'}</td>
+                        <React.Fragment key={request.id}>
+                          <tr>
+                            <td>{request.requestNumber || request.code || request.id}</td>
+                            <td>
+                              <div>{requestedIngredients.length
+                                ? requestedIngredients.map((ingredient) => ingredient.name).join(', ')
+                                : request.ingredientName || request.ingredient || request.itemName || '—'}</div>
+                              {adminProvidedIngredients.length > 0 && (
+                                <button
+                                  type="button"
+                                  aria-expanded={expandedAdminAmountsRequestId === request.id}
+                                  onClick={() => setExpandedAdminAmountsRequestId((current) =>
+                                    current === request.id ? '' : request.id
+                                  )}
+                                  style={{ marginTop: '6px', border: 0, background: 'transparent', color: '#075b3b', cursor: 'pointer', padding: 0, textAlign: 'left' }}
+                                >
+                                  {expandedAdminAmountsRequestId === request.id
+                                    ? 'Admin දුන් අමුද්‍රව්‍ය ප්‍රමාණ සඟවන්න'
+                                    : 'Admin දුන් අමුද්‍රව්‍ය ප්‍රමාණ බලන්න'}
+                                </button>
+                              )}
+                            </td>
+                            {showQuantityColumn && (
+                              <td>{request.quantity != null ? `${request.quantity} ${request.unit || ''}` : '—'}</td>
+                            )}
+                            <td>{formatDate(request.expectedDate || request.deliveryDate)}</td>
+                            <td>
+                              <span className={`supplier-status ${status.className}`}>{status.label}</span>
+                              {supplierResponse ? (
+                                <>
+                                  <small style={{ display: 'block', marginTop: '5px', color: '#28743a' }}>
+                                    ඔබ දන්වා ඇති සැපයිය හැකි ප්‍රමාණ:
+                                  </small>
+                                  <ul style={{ margin: '4px 0 0', paddingLeft: '16px', color: '#28743a' }}>
+                                    {(supplierResponse.ingredients || []).map((ingredient, index) => (
+                                      <li key={`${ingredient.name}-${index}`}>
+                                        {ingredient.name}: {ingredient.quantity} {ingredient.unit || ''}
+                                      </li>
+                                    ))}
+                                  </ul>
+                                  <small style={{ display: 'block', marginTop: '5px', color: '#28743a' }}>
+                                    සැපයිය හැකි දිනය: {formatDate(supplierResponse.proposedDeliveryDate)}
+                                  </small>
+                                  {supplierResponse.note && (
+                                    <small style={{ display: 'block', marginTop: '4px', color: '#64748b' }}>
+                                      සටහන: {supplierResponse.note}
+                                    </small>
+                                  )}
+                                  <button
+                                    type="button"
+                                    onClick={() => openSupplierResponse(request)}
+                                    style={{ marginTop: '5px', border: 0, background: 'transparent', color: '#075b3b', cursor: 'pointer', padding: 0 }}
+                                  >
+                                    ප්‍රතිචාරය වෙනස් කරන්න
+                                  </button>
+                                </>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => openSupplierResponse(request)}
+                                  style={{ marginTop: '5px', border: 0, background: 'transparent', color: '#075b3b', cursor: 'pointer', padding: 0 }}
+                                >
+                                  සැපයිය හැකි ප්‍රමාණය දන්වන්න
+                                </button>
+                              )}
+                            </td>
+                          </tr>
+                          {expandedAdminAmountsRequestId === request.id && adminProvidedIngredients.length > 0 && (
+                            <tr>
+                              <td colSpan={showQuantityColumn ? 5 : 4} style={{ padding: '12px 14px', background: '#f8faf8' }}>
+                                <strong>
+                                  {request.productionEstimate?.medicineName
+                                    ? `${request.productionEstimate.medicineName} සඳහා Admin ඇස්තමේන්තුවේ අමුද්‍රව්‍ය තොගය`
+                                    : 'Admin ඇස්තමේන්තුවේ අමුද්‍රව්‍ය තොග ප්‍රමාණ'}
+                                </strong>
+                                {request.productionEstimate?.possibleQuantity != null && (
+                                  <p style={{ margin: '5px 0', color: '#64748b' }}>
+                                    ඇස්තමේන්තු කළ නිෂ්පාදන ප්‍රමාණය: {request.productionEstimate.possibleQuantity} {request.productionEstimate.packageType || ''}
+                                  </p>
+                                )}
+                                <ul style={{ margin: '6px 0 0', paddingLeft: '20px' }}>
+                                  {adminProvidedIngredients.map((ingredient, index) => (
+                                    <li key={`${ingredient.name}-${index}`}>
+                                      {ingredient.name}: {ingredient.quantity ?? '—'} {ingredient.unit || ''}
+                                    </li>
+                                  ))}
+                                </ul>
+                              </td>
+                            </tr>
                           )}
-                          <td>{formatDate(request.expectedDate || request.deliveryDate)}</td>
-                          <td><span className={`supplier-status ${status.className}`}>{status.label}</span></td>
-                        </tr>
+                          {responseRequestId === request.id && (
+                            <tr>
+                              <td colSpan={showQuantityColumn ? 5 : 4} style={{ padding: '14px', background: '#f8faf8' }}>
+                                <form
+                                  onSubmit={(event) => handleSupplierResponseSubmit(event, request)}
+                                  style={{ display: 'grid', gap: '12px' }}
+                                >
+                                  <strong>සැපයිය හැකි ප්‍රමාණය සහ දිනය පරිපාලක වෙත දන්වන්න</strong>
+                                  <small style={{ color: '#64748b' }}>
+                                    පරිපාලකගේ ඉල්ලූ දිනයට පෙර හෝ පසුව සැපයිය හැකි දිනය තෝරන්න. ලබාදිය නොහැකි අමුද්‍රව්‍ය සඳහා 0 යොදන්න.
+                                  </small>
+                                  {responseIngredients.map((ingredient, index) => (
+                                    <div
+                                      key={`${ingredient.name}-${index}`}
+                                      style={{ display: 'grid', gridTemplateColumns: 'minmax(150px, 1fr) minmax(160px, 220px)', gap: '10px', alignItems: 'center' }}
+                                    >
+                                      <div>
+                                        <strong>{ingredient.name}</strong>
+                                        {ingredient.adminEstimateQuantity != null && (
+                                          <small style={{ display: 'block', color: '#64748b' }}>
+                                            Admin ඇස්තමේන්තුවේ ඇතුළත් තොගය: {ingredient.adminEstimateQuantity} {ingredient.adminEstimateUnit}
+                                          </small>
+                                        )}
+                                      </div>
+                                      <label style={{ fontSize: '11px', fontWeight: '600' }}>
+                                        සැපයිය හැකි ප්‍රමාණය ({ingredient.unit || 'ඒකක'})
+                                        <input
+                                          type="number"
+                                          min="0"
+                                          step="any"
+                                          required
+                                          value={ingredient.availableQuantity}
+                                          onChange={(event) => setResponseIngredients((current) =>
+                                            current.map((item, itemIndex) => itemIndex === index
+                                              ? { ...item, availableQuantity: event.target.value }
+                                              : item
+                                            )
+                                          )}
+                                          style={{ display: 'block', width: '100%', marginTop: '4px', padding: '8px', border: '1px solid #d5ded7', borderRadius: '6px' }}
+                                        />
+                                      </label>
+                                    </div>
+                                  ))}
+                                  <label style={{ fontSize: '11px', fontWeight: '600' }}>
+                                    ඔබට සැපයිය හැකි දිනය (කලින්/පසුව දිනයක් යෝජනා කළ හැක)
+                                    <input
+                                      type="date"
+                                      min={getTodayDateValue()}
+                                      required
+                                      value={proposedDeliveryDate}
+                                      onChange={(event) => setProposedDeliveryDate(event.target.value)}
+                                      style={{ display: 'block', maxWidth: '240px', marginTop: '4px', padding: '8px', border: '1px solid #d5ded7', borderRadius: '6px' }}
+                                    />
+                                  </label>
+                                  <label style={{ fontSize: '11px', fontWeight: '600' }}>
+                                    සටහන (විකල්ප)
+                                    <textarea
+                                      value={supplierNote}
+                                      onChange={(event) => setSupplierNote(event.target.value)}
+                                      rows={2}
+                                      style={{ display: 'block', width: '100%', marginTop: '4px', padding: '8px', border: '1px solid #d5ded7', borderRadius: '6px', resize: 'vertical' }}
+                                    />
+                                  </label>
+                                  <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
+                                    <button
+                                      type="button"
+                                      onClick={() => setResponseRequestId('')}
+                                      disabled={savingResponseId === request.id}
+                                      style={{ padding: '8px 12px', border: '1px solid #d5ded7', borderRadius: '6px', background: '#fff', cursor: 'pointer' }}
+                                    >
+                                      අවලංගු කරන්න
+                                    </button>
+                                    <button
+                                      type="submit"
+                                      disabled={savingResponseId === request.id}
+                                      style={{ padding: '8px 12px', border: 0, borderRadius: '6px', background: '#075b3b', color: '#fff', cursor: 'pointer' }}
+                                    >
+                                      {savingResponseId === request.id ? 'යවමින්...' : 'පරිපාලක වෙත යවන්න'}
+                                    </button>
+                                  </div>
+                                </form>
+                              </td>
+                            </tr>
+                          )}
+                        </React.Fragment>
                       );
                     }) : (
                       <tr>

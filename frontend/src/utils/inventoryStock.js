@@ -108,6 +108,18 @@ export const getLowStockRows = (item = {}) =>
     isLowStock({ quantity: row.quantity, minLevel: getInventoryThreshold(item) })
   );
 
+export const getInventorySummary = (inventory = []) => ({
+  totalMedicines: inventory.reduce((count, item) =>
+    count + getInventoryStockRows(item).length,
+  0),
+  lowStockMedicines: inventory.reduce((count, item) =>
+    count + getLowStockRows(item).length,
+  0),
+  outOfStockStockRows: inventory.reduce((count, item) =>
+    count + getInventoryStockRows(item).filter((row) => Number(row.quantity) === 0).length,
+  0)
+});
+
 export const deductBottleStock = (stock = {}, issued = {}) => {
   const remaining = {};
   for (const { key } of BOTTLE_STOCK_UNITS) {

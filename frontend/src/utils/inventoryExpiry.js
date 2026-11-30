@@ -2,6 +2,42 @@ import { getInventoryItemCodeForStockRow } from './inventoryStock';
 
 const EXPIRY_OVERRIDE_VERSION = 'med-expiry-2027-03-08';
 
+const parseInventoryExpiryDate = (value) => {
+  if (!value) return null;
+  if (typeof value.toDate === 'function') {
+    const date = value.toDate();
+    return Number.isNaN(date.getTime()) ? null : date;
+  }
+  if (value instanceof Date) {
+    return Number.isNaN(value.getTime()) ? null : value;
+  }
+
+  const dateText = String(value).trim();
+  const dateOnlyMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateText);
+  const date = dateOnlyMatch
+    ? new Date(Number(dateOnlyMatch[1]), Number(dateOnlyMatch[2]) - 1, Number(dateOnlyMatch[3]))
+    : new Date(dateText);
+  return Number.isNaN(date.getTime()) ? null : date;
+};
+
+export const getDaysUntilInventoryExpiry = (value, today = new Date()) => {
+  const expiryDate = parseInventoryExpiryDate(value);
+  if (!expiryDate) return null;
+
+  const expiryDay = new Date(
+    expiryDate.getFullYear(),
+    expiryDate.getMonth(),
+    expiryDate.getDate()
+  );
+  const currentDay = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+  return Math.round((expiryDay.getTime() - currentDay.getTime()) / 86400000);
+};
+
+export const isInventoryExpiryWithinDays = (value, days = 30, today = new Date()) => {
+  const daysUntilExpiry = getDaysUntilInventoryExpiry(value, today);
+  return daysUntilExpiry !== null && daysUntilExpiry >= 0 && daysUntilExpiry <= days;
+};
+
 export const getExpiryDateForInventoryCode = (itemCode) => {
   const match = /^MED-(\d+)$/.exec(itemCode || '');
   if (!match) return null;

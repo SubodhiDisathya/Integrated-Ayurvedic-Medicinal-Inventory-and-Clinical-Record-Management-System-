@@ -23,12 +23,26 @@ import RoleTopbar from '../components/RoleTopbar';
 const normalizeIngredientName = (name) =>
   String(name || '').trim().replace(/\s+/g, ' ').toLocaleLowerCase();
 
+const getDateInputValue = (date) => {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+};
+
+const getDefaultExpectedDate = () => {
+  const date = new Date();
+  date.setDate(date.getDate() + 10);
+  return getDateInputValue(date);
+};
+
 export default function Admin() {
   const [users, setUsers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [stats, setStats] = useState({ totalUsers: 0, doctors: 0, staff: 0, patients: 0 });
   const [suppliers, setSuppliers] = useState([]);
   const [supplyRequests, setSupplyRequests] = useState([]);
+  const [supplierResponses, setSupplierResponses] = useState([]);
   const [inventoryItemsById, setInventoryItemsById] = useState({});
   const [ingredientStockByName, setIngredientStockByName] = useState({});
   const [medicineRecipes, setMedicineRecipes] = useState(DEFAULT_MEDICINE_RECIPES);
@@ -37,8 +51,11 @@ export default function Admin() {
   const [estimateModalRequest, setEstimateModalRequest] = useState(null);
   const [estimateRecipeId, setEstimateRecipeId] = useState('');
   const [estimateIngredientAmounts, setEstimateIngredientAmounts] = useState([]);
+  const [estimateExpectedDate, setEstimateExpectedDate] = useState('');
   const [savingEstimate, setSavingEstimate] = useState(false);
   const [acceptingRequestId, setAcceptingRequestId] = useState('');
+  const [sentRequestsOpen, setSentRequestsOpen] = useState(false);
+  const [expandedSentRequestId, setExpandedSentRequestId] = useState('');
 
   useEffect(() => {
     const updateUserStats = (usersList) => {
@@ -48,12 +65,12 @@ export default function Admin() {
         const doctorCount = usersList.filter(u => u.role === 'doctor').length;
         const staffCount = usersList.filter(u => u.role === 'staff' || u.role === 'pharmacist' || u.role === 'ticket_counter').length;
 
-        setStats({
+        setStats((current) => ({
+          ...current,
           totalUsers: usersList.length,
           doctors: doctorCount,
-          staff: staffCount,
-          patients: usersList.filter(u => u.role === 'patient').length
-        });
+          staff: staffCount
+        }));
     };
 
     const unsubscribeUsers = onSnapshot(
@@ -90,6 +107,16 @@ export default function Admin() {
       },
       (error) => console.error('Error fetching low-stock supply requests:', error)
     );
+    const unsubscribeSupplierResponses = onSnapshot(
+      collection(db, 'supplier_requests'),
+      (snapshot) => {
+        setSupplierResponses(snapshot.docs.map((requestDoc) => ({
+          id: requestDoc.id,
+          ...requestDoc.data()
+        })));
+      },
+      (error) => console.error('Error fetching supplier responses:', error)
+    );
     const unsubscribeInventory = onSnapshot(
       collection(db, 'inventory'),
       (snapshot) => {
@@ -117,6 +144,7 @@ export default function Admin() {
       unsubscribeUsers();
       unsubscribePatients();
       unsubscribeSupplyRequests();
+      unsubscribeSupplierResponses();
       unsubscribeInventory();
       unsubscribeIngredientStock();
     };
@@ -153,14 +181,11 @@ export default function Admin() {
   }, []);
 
   const handleDeleteUser = async (userId) => {
-    if (window.confirm('මෙම පරිශීලකයා පද්ධතියෙන් ඉවත් කිරීමට ඔබට අවශ්‍ය බව විශ්වාස ද?')) {
-      try {
-        await deleteDoc(doc(db, 'users', userId));
-        setUsers(users.filter(user => user.id !== userId));
-        alert('පරිශීලකයා සාර්ථකව ඉවත් කරන ලදී.');
-      } catch (error) {
-        console.error("ඉවත් කිරීමේදී දෝෂයක් ඇති විය:", error);
-      }
+    try {
+      await deleteDoc(doc(db, 'users', userId));
+      setUsers(users.filter(user => user.id !== userId));
+    } catch (error) {
+      console.error("ඉවත් කිරීමේදී දෝෂයක් ඇති විය:", error);
     }
   };
 
@@ -261,6 +286,9 @@ export default function Admin() {
     setEstimateModalRequest(request);
     setEstimateRecipeId(recipeId);
     setEstimateIngredientAmounts(getInitialEstimateAmounts(request, recipe));
+    setEstimateExpectedDate(
+      savedEstimate?.expectedDate || request.expectedDate || getDefaultExpectedDate()
+    );
   };
   const handleEstimateRecipeChange = (recipeId) => {
     const recipe = medicineRecipes.find((item) => item.id === recipeId);
@@ -276,6 +304,11 @@ export default function Admin() {
   };
   const handleSaveProductionEstimate = async () => {
     if (!estimateModalRequest) return;
+    if (!estimateExpectedDate) {
+      alert('සැපයුම අවශ්‍ය දිනය තෝරන්න.');
+      return;
+    }
+
     const recipe = medicineRecipes.find((item) => item.id === estimateRecipeId);
     if (!recipe) {
       alert('ඖෂධ වට්ටෝරුවක් තෝරන්න.');
@@ -309,6 +342,7 @@ export default function Admin() {
       packageType: recipe.packageType || '',
       possibleQuantity: calculation.possibleQuantity,
       limitingIngredient: calculation.limitingIngredient,
+      expectedDate: estimateExpectedDate,
       ingredientAmounts: availableIngredients,
       ingredientYields: calculation.ingredientYields
     };
@@ -393,7 +427,7 @@ export default function Admin() {
           ...ingredientRequestQuantity,
           productionEstimate,
           status: 'approved',
-          expectedDate: null,
+          expectedDate: productionEstimate?.expectedDate || null,
           deliveryDate: null,
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp()
@@ -403,6 +437,7 @@ export default function Admin() {
       batch.update(doc(db, 'low_stock_requests', request.id), {
         status: 'approved',
         productionEstimate,
+        expectedDate: productionEstimate?.expectedDate || null,
         supplierIds,
         supplierNames,
         supplierId: selectedSuppliers.length === 1 ? selectedSuppliers[0].id : null,
@@ -462,6 +497,8 @@ export default function Admin() {
       limitingIngredient: liveEstimateCalculation.limitingIngredient
     }
     : null;
+  const pendingSupplyRequests = supplyRequests.filter((request) => request.status !== 'approved');
+  const sentSupplyRequests = supplyRequests.filter((request) => request.status === 'approved');
 
   return (
     <div className="admin-page-scope">
@@ -472,7 +509,7 @@ export default function Admin() {
         <main className="admin-main">
           <RoleTopbar
             roleLabel="පරිපාලක"
-            notificationCount={supplyRequests.filter((request) => request.status !== 'approved').length}
+            notificationCount={pendingSupplyRequests.length}
           />
 
           <div className="content-inner">
@@ -523,7 +560,7 @@ export default function Admin() {
 
             <section className="card-box" style={{ marginBottom: '24px' }}>
               <h3><span className="bar-icon">|</span> අඩු තොග සැපයුම් ඉල්ලීම්</h3>
-              {suppliers.length === 0 && (
+              {pendingSupplyRequests.length > 0 && suppliers.length === 0 && (
                 <p style={{ color: '#b45309', fontSize: '13px' }}>
                   Supplier ගිණුමක් නොමැත. ඉල්ලීම් අනුමත කිරීමට supplier පරිශීලකයකු Register කරන්න.
                 </p>
@@ -540,11 +577,11 @@ export default function Admin() {
                     </tr>
                   </thead>
                   <tbody>
-                    {supplyRequests.length === 0 ? (
+                    {pendingSupplyRequests.length === 0 ? (
                       <tr>
                         <td colSpan="5" style={{ textAlign: 'center', padding: '20px' }}>සැපයුම් ඉල්ලීම් නොමැත.</td>
                       </tr>
-                    ) : supplyRequests.map((request) => {
+                    ) : pendingSupplyRequests.map((request) => {
                       const estimateOptions = getProductionEstimateOptions(request);
                       const selectedEstimate =
                         productionEstimates[request.id] || request.productionEstimate;
@@ -570,9 +607,12 @@ export default function Admin() {
                                 )}
                                 {selectedEstimate?.ingredientAmounts?.length ? (
                                   <small style={{ display: 'block', marginTop: '6px', color: '#166534' }}>
-                                    {selectedEstimate.medicineName} - {selectedEstimate.packageType}: {selectedEstimate.possibleQuantity} ක්
+                                    {selectedEstimate.medicineName}: {selectedEstimate.possibleQuantity} ක්
                                     {selectedEstimate.limitingIngredient
                                       ? ` (සීමාකාරී අමුද්‍රව්‍යය: ${selectedEstimate.limitingIngredient})`
+                                      : ''}
+                                    {selectedEstimate.expectedDate
+                                      ? ` | අවශ්‍ය දිනය: ${selectedEstimate.expectedDate}`
                                       : ''}
                                   </small>
                                 ) : request.status !== 'approved' ? (
@@ -634,6 +674,134 @@ export default function Admin() {
               </div>
             </section>
 
+            <section className="card-box" style={{ marginBottom: '24px' }}>
+              <button
+                type="button"
+                aria-expanded={sentRequestsOpen}
+                onClick={() => setSentRequestsOpen((open) => !open)}
+                style={{ width: '100%', display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: 0, border: 0, background: 'transparent', cursor: 'pointer', textAlign: 'left' }}
+              >
+                <h3 style={{ margin: 0 }}><span className="bar-icon">|</span> සැපයුම්කරු වෙත යැවූ ඉල්ලීම් ({sentSupplyRequests.length})</h3>
+                <span>{sentRequestsOpen ? 'සඟවන්න ▲' : 'විවෘත කරන්න ▼'}</span>
+              </button>
+              {sentRequestsOpen && (
+                <div style={{ overflowX: 'auto', marginTop: '16px' }}>
+                  <table className="admin-users-table-custom">
+                    <thead>
+                      <tr>
+                        <th>අවශ්‍ය අමුද්‍රව්‍ය</th>
+                        <th>වත්මන් තොගය</th>
+                        <th>නිෂ්පාදන ඇස්තමේන්තුව</th>
+                        <th>සැපයුම්කරු</th>
+                        <th>තත්ත්වය / Supplier ප්‍රතිචාරය</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {sentSupplyRequests.length === 0 ? (
+                        <tr>
+                          <td colSpan="5" style={{ textAlign: 'center', padding: '20px' }}>සැපයුම්කරු වෙත යැවූ ඉල්ලීම් නොමැත.</td>
+                        </tr>
+                      ) : sentSupplyRequests.map((request) => {
+                        const estimate = request.productionEstimate;
+                        const adminSentIngredients = estimate?.ingredientAmounts?.length
+                          ? estimate.ingredientAmounts
+                          : request.requestType === 'ingredient'
+                            ? getRequestIngredientDetails(request)
+                            : [];
+                        const requestSupplierResponses = supplierResponses.filter((supplierRequest) =>
+                          supplierRequest.lowStockRequestId === request.id &&
+                          supplierRequest.supplierResponse
+                        );
+
+                        return (
+                          <React.Fragment key={request.id}>
+                            <tr>
+                              <td>{formatIngredientDetails(getRequestIngredientDetails(request)) || '—'}</td>
+                              <td>{request.currentStock ?? '—'} {request.unit || ''}</td>
+                              <td>
+                                {estimate?.medicineName
+                                  ? `${estimate.medicineName}: ${estimate.possibleQuantity ?? '—'} ක්${estimate.expectedDate ? ` | අවශ්‍ය දිනය: ${estimate.expectedDate}` : ''}`
+                                  : '—'}
+                              </td>
+                              <td><strong>{request.supplierNames?.join(', ') || request.supplierName || '—'}</strong></td>
+                              <td>
+                                <span style={{ display: 'block', color: '#137333', fontWeight: '600' }}>Supplier වෙත යවා ඇත</span>
+                                <button
+                                  type="button"
+                                  aria-expanded={expandedSentRequestId === request.id}
+                                  aria-controls={`sent-request-details-${request.id}`}
+                                  onClick={() => setExpandedSentRequestId((current) =>
+                                    current === request.id ? '' : request.id
+                                  )}
+                                  style={{ marginTop: '6px', padding: '5px 8px', border: '1px solid #d1ddd5', borderRadius: '6px', background: '#fff', color: '#155e3f', cursor: 'pointer' }}
+                                >
+                                  {expandedSentRequestId === request.id
+                                    ? 'විස්තර සඟවන්න'
+                                    : 'Admin සහ Supplier විස්තර බලන්න'}
+                                </button>
+                                <small style={{ display: 'block', marginTop: '6px', color: '#64748b' }}>
+                                  {requestSupplierResponses.length > 0
+                                    ? 'Supplier ප්‍රතිචාරය ලැබී ඇත'
+                                    : 'Supplier ප්‍රතිචාරය බලාපොරොත්තුවෙන්...'}
+                                </small>
+                              </td>
+                            </tr>
+                            {expandedSentRequestId === request.id && (
+                              <tr>
+                                <td id={`sent-request-details-${request.id}`} colSpan="5" style={{ padding: '14px 18px', background: '#f8faf8' }}>
+                                  <div style={{ padding: '10px', borderRadius: '8px', background: '#eff6ff', color: '#1e40af' }}>
+                                    <strong>Admin යැවූ අමුද්‍රව්‍ය ප්‍රමාණ</strong>
+                                    {adminSentIngredients.length > 0 ? (
+                                      <ul style={{ margin: '8px 0 0', paddingLeft: '20px' }}>
+                                        {adminSentIngredients.map((ingredient, index) => (
+                                          <li key={`${ingredient.name}-${index}`}>
+                                            {ingredient.name}: {ingredient.quantity ?? '—'} {ingredient.unit || ''}
+                                          </li>
+                                        ))}
+                                      </ul>
+                                    ) : (
+                                      <p style={{ margin: '8px 0 0' }}>ප්‍රමාණ ඇතුළත් කර නැත.</p>
+                                    )}
+                                  </div>
+                                  <div style={{ marginTop: '12px' }}>
+                                    <strong>Supplier ප්‍රතිචාරය</strong>
+                                    {requestSupplierResponses.length > 0 ? (
+                                      requestSupplierResponses.map((supplierRequest) => (
+                                        <div key={supplierRequest.id} style={{ marginTop: '8px', padding: '10px', borderRadius: '8px', background: '#f0fdf4', color: '#166534' }}>
+                                          <strong>{supplierRequest.supplierName || 'Supplier'}</strong>
+                                          <small style={{ display: 'block', marginTop: '4px' }}>
+                                            සැපයිය හැකි දිනය: {supplierRequest.supplierResponse.proposedDeliveryDate || '—'}
+                                          </small>
+                                          <ul style={{ margin: '5px 0 0', paddingLeft: '18px' }}>
+                                            {(supplierRequest.supplierResponse.ingredients || []).map((ingredient, index) => (
+                                              <li key={`${ingredient.name}-${index}`}>
+                                                {ingredient.name}: {ingredient.quantity} {ingredient.unit || ''}
+                                              </li>
+                                            ))}
+                                          </ul>
+                                          {supplierRequest.supplierResponse.note && (
+                                            <small style={{ display: 'block', marginTop: '5px' }}>
+                                              සටහන: {supplierRequest.supplierResponse.note}
+                                            </small>
+                                          )}
+                                        </div>
+                                      ))
+                                    ) : (
+                                      <p style={{ margin: '8px 0 0', color: '#64748b' }}>තවම Supplier ප්‍රතිචාරයක් ලැබී නැත.</p>
+                                    )}
+                                  </div>
+                                </td>
+                              </tr>
+                            )}
+                          </React.Fragment>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </section>
+
             {estimateModalRequest && estimateModalRecipe && (
               <div
                 role="dialog"
@@ -669,16 +837,32 @@ export default function Admin() {
                     </select>
                   </label>
 
-                  <p style={{ margin: '0 0 12px', color: '#64748b', fontSize: '13px' }}>
+                  <label style={{ display: 'block', marginBottom: '16px', fontWeight: '600', color: '#374151' }}>
+                    අමුද්‍රව්‍ය සැපයිය යුතු දිනය
+                    <input
+                      type="date"
+                      value={estimateExpectedDate}
+                      min={getDateInputValue(new Date())}
+                      max={getDefaultExpectedDate()}
+                      onChange={(event) => setEstimateExpectedDate(event.target.value)}
+                      required
+                      style={{ display: 'block', width: '100%', marginTop: '6px', padding: '10px', borderRadius: '8px', border: '1px solid #d1d5db' }}
+                    />
+                  </label>
+
+                  <p style={{ margin: '0 0 8px', color: '#64748b', fontSize: '13px' }}>
                     එක් නිෂ්පාදන ඒකකයකට අවශ්‍ය ප්‍රමාණය බලන්න. ඇති ප්‍රමාණ ඇතුළත් කරන විට නිෂ්පාදන ගණන ස්වයංක්‍රීයව යාවත්කාලීන වේ.
                   </p>
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '7px' }}>
                     {estimateModalRecipe.ingredients.map((ingredient, index) => (
-                      <div key={`${ingredient.name}-${index}`} style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px', alignItems: 'center', padding: '10px', border: '1px solid #e5e7eb', borderRadius: '8px' }}>
+                      <div key={`${ingredient.name}-${index}`} style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px', alignItems: 'center', padding: '7px 9px', border: '1px solid #e5e7eb', borderRadius: '8px' }}>
                         <div>
                           <strong>{ingredient.name}</strong>
-                          <small style={{ display: 'block', marginTop: '4px', color: '#64748b' }}>
-                            එක් {estimateModalRecipe.packageType || 'ඒකකයකට'} අවශ්‍ය: {ingredient.quantity} {ingredient.unit}
+                          <small style={{ display: 'block', marginTop: '2px', color: '#64748b' }}>
+                            {estimateModalRecipe.packageType
+                              ? `${estimateModalRecipe.packageType.replace(/^භාග බෝතල්$/, 'එක් භාග බෝතලයක්')} සඳහා අවශ්‍ය වන ප්‍රමාණය: `
+                              : 'එක් ඒකකයක් සඳහා අවශ්‍ය වන ප්‍රමාණය: '}
+                            {ingredient.quantity} {ingredient.unit}
                           </small>
                         </div>
                         <label style={{ fontSize: '12px', fontWeight: '600', color: '#374151' }}>
@@ -689,7 +873,7 @@ export default function Admin() {
                             step="any"
                             value={estimateIngredientAmounts[index]?.quantity ?? ''}
                             onChange={(event) => handleEstimateIngredientAmountChange(index, event.target.value)}
-                            style={{ display: 'block', width: '100%', boxSizing: 'border-box', marginTop: '4px', padding: '8px', borderRadius: '6px', border: '1px solid #d1d5db' }}
+                            style={{ display: 'block', width: '100%', boxSizing: 'border-box', marginTop: '3px', padding: '6px 8px', borderRadius: '6px', border: '1px solid #d1d5db' }}
                           />
                         </label>
                       </div>

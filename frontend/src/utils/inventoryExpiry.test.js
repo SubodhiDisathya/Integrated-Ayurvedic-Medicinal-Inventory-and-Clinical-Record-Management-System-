@@ -1,11 +1,23 @@
 import {
+  getDaysUntilInventoryExpiry,
   getExpiryDateForInventoryCode,
   getInventoryExpiryDateForStockRow,
   getInventoryExpiryUpdates,
-  getMissingInventoryExpiryUpdates
+  getMissingInventoryExpiryUpdates,
+  isInventoryExpiryWithinDays
 } from './inventoryExpiry';
 
 describe('inventory expiry dates', () => {
+  test('detects expiry dates within the next 30 days using local calendar dates', () => {
+    const today = new Date(2026, 10, 28);
+
+    expect(isInventoryExpiryWithinDays('2026-12-25', 30, today)).toBe(true);
+    expect(getDaysUntilInventoryExpiry('2026-12-25', today)).toBe(27);
+    expect(isInventoryExpiryWithinDays('2026-12-29', 30, today)).toBe(false);
+    expect(isInventoryExpiryWithinDays('2026-11-27', 30, today)).toBe(false);
+    expect(isInventoryExpiryWithinDays('not-a-date', 30, today)).toBe(false);
+  });
+
   test('uses the supplied dates for the configured medicine code ranges', () => {
     expect(getExpiryDateForInventoryCode('MED-1')).toBe('2027-03-08');
     expect(getExpiryDateForInventoryCode('MED-2')).toBe('2027-03-08');

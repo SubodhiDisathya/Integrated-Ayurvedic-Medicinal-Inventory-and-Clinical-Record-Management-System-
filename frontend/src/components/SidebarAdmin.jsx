@@ -12,7 +12,7 @@ import cornerLeaves from '../assets/corner-leaves.png';
 const menuItems = [
   {
     path: '/admin',
-    label: 'දළ විශ්ලේෂණය',
+    label: 'මුල් පිටුව',
     icon: 'bi-grid-fill'
   },
   {

@@ -79,10 +79,12 @@
 
 /* Body Layout */
 .ls-body-content {
-  display: grid;
-  grid-template-columns: 1fr 320px;
-  gap: 20px;
+  display: block;
   padding: 24px 28px;
+}
+
+.ls-inventory-content {
+  min-width: 0;
 }
 
 .ls-title-area h2 {
@@ -180,20 +182,19 @@
   font-weight: 600;
 }
 
-/* Right Side Alerts Panel */
-.ls-right-panel {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
-
 .ls-alert-card {
-  grid-row: auto;
   background: #ffffff;
   border-radius: 12px;
-  padding: 18px;
+  padding: 16px;
+  margin-bottom: 20px;
   border: 1px solid #e2e8f0;
   box-shadow: 0 2px 6px rgba(0,0,0,0.03);
+}
+
+.ls-alerts-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 12px;
 }
 
 .ls-alert-header {
@@ -201,6 +202,17 @@
   justify-content: space-between;
   align-items: center;
   margin-bottom: 12px;
+}
+
+.ls-expiry-alerts {
+  margin-top: 18px;
+  padding-top: 16px;
+  border-top: 1px solid #e2e8f0;
+}
+
+.ls-expiry-alert-item {
+  background: #fff7ed;
+  border-color: #fed7aa;
 }
 
 .ls-alert-header h3 { font-size: 15px; margin: 0; font-weight: 700; }
@@ -218,7 +230,7 @@
   border: 1px solid #fef08a;
   padding: 12px;
   border-radius: 8px;
-  margin-bottom: 10px;
+  margin-bottom: 0;
   font-size: 12px;
 }
 
@@ -297,8 +309,6 @@
   }
 
   .ls-body-content {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 12px;
     padding: 16px;
   }
 
@@ -374,11 +384,6 @@
     font-size: 12px;
   }
 
-  .ls-right-panel {
-    gap: 8px;
-    min-width: 0;
-  }
-
   .ls-alert-card {
     padding: 9px 8px;
     border-radius: 8px;
@@ -387,6 +392,11 @@
   .ls-alert-header {
     gap: 4px;
     margin-bottom: 7px;
+  }
+
+  .ls-expiry-alerts {
+    margin-top: 12px;
+    padding-top: 10px;
   }
 
   .ls-alert-header h3 {
@@ -402,7 +412,7 @@
 
   .ls-alert-item {
     padding: 7px 6px;
-    margin-bottom: 6px;
+    margin-bottom: 0;
     font-size: 13px;
   }
 
@@ -453,16 +463,11 @@
     overflow: visible;
   }
 
-  .ls-body-content {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .ls-right-panel {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
-  }
-
   .ls-stats-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .ls-alerts-list {
+    grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
   }
 }

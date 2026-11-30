@@ -590,7 +590,6 @@ export default function PharmacyInventory() {
             
             <div role="tablist" aria-label="තොග වර්ගය" style={{ display: 'flex', gap: '10px', marginBottom: '20px' }}>
               <button type="button" role="tab" aria-selected={activeTab === 'medicines'} onClick={() => { setActiveTab('medicines'); setSearchTerm(''); }} style={{ border: 0, borderRadius: '8px', padding: '10px 16px', cursor: 'pointer', fontWeight: 'bold', background: activeTab === 'medicines' ? '#1a5a38' : '#f3ede2', color: activeTab === 'medicines' ? '#fff' : '#4a3f35' }}>ඖෂධ</button>
-              <button type="button" role="tab" aria-selected={activeTab === 'ingredients'} onClick={() => { setActiveTab('ingredients'); setSearchTerm(''); }} style={{ border: 0, borderRadius: '8px', padding: '10px 16px', cursor: 'pointer', fontWeight: 'bold', background: activeTab === 'ingredients' ? '#1a5a38' : '#f3ede2', color: activeTab === 'ingredients' ? '#fff' : '#4a3f35' }}>අමුද්‍රව්‍ය</button>
             </div>
 
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '15px', marginBottom: '25px' }}>

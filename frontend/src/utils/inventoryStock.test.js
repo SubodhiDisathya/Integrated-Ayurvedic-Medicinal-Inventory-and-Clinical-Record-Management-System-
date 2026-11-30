@@ -2,6 +2,7 @@ import {
   deductBottleStock,
   DEFAULT_INVENTORY_THRESHOLD,
   getInventoryStockRows,
+  getInventorySummary,
   getLowStockRows,
   getInventoryIngredients,
   getInventoryItemCodeForStockRow,
@@ -49,6 +50,18 @@ describe('inventory stock helpers', () => {
       bottleStock: { bottle: 5, halfBottle: 30, quarterBottle: 3 },
       minLevel: 10
     }).map((row) => row.packageUnit)).toEqual(['bottle', 'quarterBottle']);
+  });
+
+  test('summarizes each medicine package row, including zero-stock rows', () => {
+    expect(getInventorySummary([
+      { name: 'Bottle medicine', bottleStock: { bottle: 0, halfBottle: 30, quarterBottle: 3 } },
+      { name: 'Out of stock', bottleStock: { bottle: 0, halfBottle: 0, quarterBottle: 0 } },
+      { name: 'In stock', quantity: 25 }
+    ])).toEqual({
+      totalMedicines: 7,
+      lowStockMedicines: 5,
+      outOfStockStockRows: 4
+    });
   });
 
   test('uses a distinct saved inventory code for each bottle package row', () => {
