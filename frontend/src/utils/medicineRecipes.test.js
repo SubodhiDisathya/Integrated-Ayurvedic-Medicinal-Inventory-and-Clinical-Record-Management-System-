@@ -1,5 +1,6 @@
 import {
   calculateRecipeProductionEstimate,
+  convertIngredientQuantity,
   DEFAULT_MEDICINE_RECIPES,
   getIngredientProductionEstimates,
   getRecipeIngredientsForRequest,
@@ -89,6 +90,12 @@ describe('medicine recipe helpers', () => {
     expect(getIngredientProductionEstimates(recipe, 'Ingredient', 1, 'kg')[0].possibleQuantity)
       .toBe(2);
     expect(getIngredientProductionEstimates(recipe, 'Ingredient', 1, 'ml')).toEqual([]);
+  });
+
+  test('converts ingredient quantities between compatible units only', () => {
+    expect(convertIngredientQuantity(2, 'kg', 'g')).toBe(2000);
+    expect(convertIngredientQuantity(2, 'l', 'ml')).toBe(2000);
+    expect(convertIngredientQuantity(2, 'kg', 'ml')).toBeNull();
   });
 
   test('calculates complete batches using the most limiting ingredient', () => {

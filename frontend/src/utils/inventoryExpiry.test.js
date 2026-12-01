@@ -99,4 +99,24 @@ describe('inventory expiry dates', () => {
       expiryDate: '2028-01-01'
     })).toEqual({});
   });
+
+  test('preserves production-recorded medicine and package expiry dates', () => {
+    expect(getInventoryExpiryUpdates({
+      itemCode: 'MED-1',
+      expiryDate: '2028-01-01',
+      expiryDateSource: 'production',
+      bottleStock: { bottle: 1, halfBottle: 1, quarterBottle: 1 },
+      packageItemCodes: {
+        bottle: 'MED-1',
+        halfBottle: 'MED-7'
+      },
+      packageExpiryDates: {
+        bottle: '2028-01-01',
+        halfBottle: '2027-05-08'
+      },
+      packageExpiryDateSources: {
+        bottle: 'production'
+      }
+    })).toEqual({});
+  });
 });

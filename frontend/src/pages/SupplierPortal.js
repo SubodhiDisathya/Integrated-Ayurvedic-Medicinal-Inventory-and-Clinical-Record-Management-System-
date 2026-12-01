@@ -20,6 +20,12 @@ const getRequestStatus = (status = '') => {
   if (['delivered', 'completed', 'සම්පූර්ණයි', 'ලැබී ඇත'].includes(normalized)) {
     return { label: 'සම්පූර්ණයි', className: 'completed' };
   }
+  if (normalized === 'delivery_verified') {
+    return { label: 'Admin භාරගත් බව තහවුරු කළා', className: 'approved' };
+  }
+  if (normalized === 'delivery_reported') {
+    return { label: 'භාරදීම Admin පරීක්ෂාවේ', className: 'approved' };
+  }
   if (['approved', 'accepted', 'අනුමතයි'].includes(normalized)) {
     return { label: 'අනුමතයි', className: 'approved' };
   }
@@ -78,6 +84,12 @@ export default function SupplierPortal() {
   const [proposedDeliveryDate, setProposedDeliveryDate] = useState('');
   const [supplierNote, setSupplierNote] = useState('');
   const [savingResponseId, setSavingResponseId] = useState('');
+  const [deliveryRequestId, setDeliveryRequestId] = useState('');
+  const [deliveryIngredients, setDeliveryIngredients] = useState([]);
+  const [deliveryDate, setDeliveryDate] = useState('');
+  const [deliveryNote, setDeliveryNote] = useState('');
+  const [savingDeliveryId, setSavingDeliveryId] = useState('');
+  const [deliverySuccessMessage, setDeliverySuccessMessage] = useState('');
 
   useEffect(() => {
     let unsubscribeSupplier;
@@ -181,6 +193,79 @@ export default function SupplierPortal() {
     setError('');
   };
 
+  const openDeliveryReport = (request) => {
+    const requestedIngredients = getRequestedIngredients(request);
+    const savedDeliveryIngredients = request.deliveryReport?.ingredients || [];
+    const offeredIngredients = request.supplierResponse?.ingredients || [];
+    setDeliveryRequestId(request.id);
+    setDeliveryIngredients(requestedIngredients.map((ingredient) => {
+      const saved = savedDeliveryIngredients.find((item) =>
+        normalizeIngredientName(item.name) === normalizeIngredientName(ingredient.name)
+      );
+      const offered = offeredIngredients.find((item) =>
+        normalizeIngredientName(item.name) === normalizeIngredientName(ingredient.name)
+      );
+      return {
+        name: ingredient.name,
+        unit: ingredient.unit || offered?.unit || '',
+        quantity: String(saved?.quantity ?? offered?.quantity ?? '')
+      };
+    }));
+    setDeliveryDate(request.deliveryReport?.deliveredDate || getTodayDateValue());
+    setDeliveryNote(request.deliveryReport?.note || '');
+    setDeliverySuccessMessage('');
+    setError('');
+  };
+
+  const handleDeliveryReportSubmit = async (event, request) => {
+    event.preventDefault();
+    if (deliveryIngredients.length === 0) {
+      setError('භාරදුන් අමුද්‍රව්‍ය විස්තර නොමැත. පරිපාලක අමතන්න.');
+      return;
+    }
+    if (!deliveryDate) {
+      setError('භාරදුන් දිනය තෝරන්න.');
+      return;
+    }
+
+    const invalidQuantity = deliveryIngredients.some((ingredient) =>
+      String(ingredient.quantity).trim() === '' ||
+      !Number.isFinite(Number(ingredient.quantity)) ||
+      Number(ingredient.quantity) < 0
+    );
+    if (invalidQuantity || !deliveryIngredients.some((ingredient) => Number(ingredient.quantity) > 0)) {
+      setError('භාරදුන් ප්‍රමාණ නිවැරදිව ඇතුළත් කරන්න. අවම වශයෙන් එක් ප්‍රමාණයක් 0 ට වැඩි විය යුතුය.');
+      return;
+    }
+
+    setSavingDeliveryId(request.id);
+    setError('');
+    setDeliverySuccessMessage('');
+    try {
+      await updateDoc(doc(db, 'supplier_requests', request.id), {
+        deliveryReport: {
+          ingredients: deliveryIngredients.map((ingredient) => ({
+            name: ingredient.name,
+            quantity: Number(ingredient.quantity),
+            unit: ingredient.unit || ''
+          })),
+          deliveredDate: deliveryDate,
+          note: deliveryNote.trim(),
+          reportedAt: serverTimestamp()
+        },
+        status: 'delivery_reported',
+        updatedAt: serverTimestamp()
+      });
+      setDeliveryRequestId('');
+      setDeliverySuccessMessage('භාරදුන් ප්‍රමාණ Admin වෙත යවා ඇත.');
+    } catch (deliveryError) {
+      console.error('Error reporting delivered ingredients:', deliveryError);
+      setError('භාරදුන් අමුද්‍රව්‍ය පිළිබඳ දැනුම්දීම යැවීමට නොහැකි විය. නැවත උත්සාහ කරන්න.');
+    } finally {
+      setSavingDeliveryId('');
+    }
+  };
+
   const handleSupplierResponseSubmit = async (event, request) => {
     event.preventDefault();
     if (responseIngredients.length === 0) {
@@ -277,6 +362,11 @@ export default function SupplierPortal() {
 
         <div className="supplier-content" id="dashboard">
           {error && <div className="supplier-error" role="alert">{error}</div>}
+          {deliverySuccessMessage && (
+            <div role="status" style={{ marginBottom: '12px', padding: '10px 12px', borderRadius: '8px', background: '#ecfdf3', color: '#166534' }}>
+              {deliverySuccessMessage}
+            </div>
+          )}
 
           <section className="supplier-hero" style={{ backgroundImage: `url(${bannerHero})` }}>
             <div className="supplier-hero-copy">
@@ -382,13 +472,6 @@ export default function SupplierPortal() {
                                       සටහන: {supplierResponse.note}
                                     </small>
                                   )}
-                                  <button
-                                    type="button"
-                                    onClick={() => openSupplierResponse(request)}
-                                    style={{ marginTop: '5px', border: 0, background: 'transparent', color: '#075b3b', cursor: 'pointer', padding: 0 }}
-                                  >
-                                    ප්‍රතිචාරය වෙනස් කරන්න
-                                  </button>
                                 </>
                               ) : (
                                 <button
@@ -398,6 +481,40 @@ export default function SupplierPortal() {
                                 >
                                   සැපයිය හැකි ප්‍රමාණය දන්වන්න
                                 </button>
+                              )}
+                              {supplierResponse && (
+                                <>
+                                  {request.deliveryVerification ? (
+                                    <div style={{ marginTop: '7px', color: '#166534', fontSize: '12px' }}>
+                                      <strong>Admin භාරගත් ප්‍රමාණ තහවුරු කර ඇත · {formatDate(request.deliveryVerification.verifiedAt)}</strong>
+                                      <ul style={{ margin: '4px 0 0', paddingLeft: '18px' }}>
+                                        {request.deliveryVerification.ingredients?.map((ingredient, index) => (
+                                          <li key={`${ingredient.name}-${index}`}>
+                                            {ingredient.name}: {ingredient.quantity} {ingredient.unit || ''}
+                                          </li>
+                                        ))}
+                                      </ul>
+                                    </div>
+                                  ) : (
+                                    <>
+                                      {request.deliveryReport && (
+                                        <small style={{ display: 'block', marginTop: '7px', color: '#9a3412' }}>
+                                          භාරදුන් විස්තර Admin පරීක්ෂා කරමින් සිටී · {formatDate(request.deliveryReport.deliveredDate)}
+                                        </small>
+                                      )}
+                                      <button
+                                        type="button"
+                                        onClick={() => openDeliveryReport(request)}
+                                        disabled={savingDeliveryId === request.id}
+                                        style={{ display: 'block', marginTop: '6px', border: 0, background: 'transparent', color: '#075b3b', cursor: 'pointer', padding: 0 }}
+                                      >
+                                        {request.deliveryReport
+                                          ? 'භාරදුන් විස්තර වෙනස් කරන්න'
+                                          : 'අමුද්‍රව්‍ය භාරදුන් බව Adminට දැනුම්දෙන්න'}
+                                      </button>
+                                    </>
+                                  )}
+                                </>
                               )}
                             </td>
                           </tr>
@@ -502,6 +619,86 @@ export default function SupplierPortal() {
                                       style={{ padding: '8px 12px', border: 0, borderRadius: '6px', background: '#075b3b', color: '#fff', cursor: 'pointer' }}
                                     >
                                       {savingResponseId === request.id ? 'යවමින්...' : 'පරිපාලක වෙත යවන්න'}
+                                    </button>
+                                  </div>
+                                </form>
+                              </td>
+                            </tr>
+                          )}
+                          {deliveryRequestId === request.id && (
+                            <tr>
+                              <td colSpan={showQuantityColumn ? 5 : 4} style={{ padding: '14px', background: '#f8faf8' }}>
+                                <form
+                                  onSubmit={(event) => handleDeliveryReportSubmit(event, request)}
+                                  style={{ display: 'grid', gap: '12px' }}
+                                >
+                                  <strong>Admin වෙත භාරදුන් සත්‍ය ප්‍රමාණ දැනුම්දෙන්න</strong>
+                                  <small style={{ color: '#64748b' }}>
+                                    භාරදුන් ප්‍රමාණ සහ දිනය ඇතුළත් කරන්න. Admin ඒවා පරීක්ෂා කර Pharmacy වෙත යොමු කරයි.
+                                  </small>
+                                  {deliveryIngredients.map((ingredient, index) => (
+                                    <label
+                                      key={`${ingredient.name}-${index}`}
+                                      style={{ display: 'grid', gridTemplateColumns: 'minmax(150px, 1fr) minmax(160px, 220px)', gap: '10px', alignItems: 'center', fontSize: '11px', fontWeight: '600' }}
+                                    >
+                                      <strong>{ingredient.name}</strong>
+                                      <span>
+                                        භාරදුන් ප්‍රමාණය ({ingredient.unit || 'ඒකක'})
+                                        <input
+                                          type="number"
+                                          min="0"
+                                          step="any"
+                                          required
+                                          value={ingredient.quantity}
+                                          onChange={(event) => {
+                                            const quantity = event.currentTarget.value;
+                                            setDeliveryIngredients((current) => current.map((item, itemIndex) =>
+                                              itemIndex === index ? { ...item, quantity } : item
+                                            ));
+                                          }}
+                                          disabled={savingDeliveryId === request.id}
+                                          style={{ display: 'block', width: '100%', marginTop: '4px', padding: '8px', border: '1px solid #d5ded7', borderRadius: '6px' }}
+                                        />
+                                      </span>
+                                    </label>
+                                  ))}
+                                  <label style={{ fontSize: '11px', fontWeight: '600' }}>
+                                    භාරදුන් දිනය
+                                    <input
+                                      type="date"
+                                      max={getTodayDateValue()}
+                                      required
+                                      value={deliveryDate}
+                                      onChange={(event) => setDeliveryDate(event.currentTarget.value)}
+                                      disabled={savingDeliveryId === request.id}
+                                      style={{ display: 'block', maxWidth: '240px', marginTop: '4px', padding: '8px', border: '1px solid #d5ded7', borderRadius: '6px' }}
+                                    />
+                                  </label>
+                                  <label style={{ fontSize: '11px', fontWeight: '600' }}>
+                                    සටහන (විකල්ප)
+                                    <textarea
+                                      value={deliveryNote}
+                                      onChange={(event) => setDeliveryNote(event.currentTarget.value)}
+                                      rows={2}
+                                      disabled={savingDeliveryId === request.id}
+                                      style={{ display: 'block', width: '100%', marginTop: '4px', padding: '8px', border: '1px solid #d5ded7', borderRadius: '6px', resize: 'vertical' }}
+                                    />
+                                  </label>
+                                  <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
+                                    <button
+                                      type="button"
+                                      onClick={() => setDeliveryRequestId('')}
+                                      disabled={savingDeliveryId === request.id}
+                                      style={{ padding: '8px 12px', border: '1px solid #d5ded7', borderRadius: '6px', background: '#fff', cursor: 'pointer' }}
+                                    >
+                                      අවලංගු කරන්න
+                                    </button>
+                                    <button
+                                      type="submit"
+                                      disabled={savingDeliveryId === request.id}
+                                      style={{ padding: '8px 12px', border: 0, borderRadius: '6px', background: '#075b3b', color: '#fff', cursor: 'pointer' }}
+                                    >
+                                      {savingDeliveryId === request.id ? 'යවමින්...' : 'භාරදුන් බව Adminට යවන්න'}
                                     </button>
                                   </div>
                                 </form>

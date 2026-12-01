@@ -31,6 +31,13 @@ import { getRecipeIngredientsForRequest } from '../../utils/medicineRecipes';
 import SidebarPhar from '../../components/Sidebar_phar';
 import './LowStockInventory.css';
 
+const ACTIVE_SUPPLY_REQUEST_STATUSES = new Set([
+  'pending_admin',
+  'approved',
+  'awaiting_supplier_deliveries',
+  'awaiting_pharmacy_production'
+]);
+
 export default function LowStockInventory() {
   const [searchTerm, setSearchTerm] = useState('');
   const [inventory, setInventory] = useState([]);
@@ -421,12 +428,18 @@ export default function LowStockInventory() {
                       {(() => {
                         const relatedRequest = supplyRequests.find((request) =>
                           request.inventoryId === item.id &&
+                          ACTIVE_SUPPLY_REQUEST_STATUSES.has(request.status) &&
                           (request.packageUnit || null) === (item.stockRowKey && item.stockRowKey !== 'default' ? item.stockRowKey : null)
                         );
                         if (relatedRequest) {
+                          const statusMessage = {
+                            approved: 'අනුමත වී Supplier වෙත යවා ඇත',
+                            awaiting_supplier_deliveries: 'Supplier භාරදීම සහ Admin තහවුරු කිරීම බලාපොරොත්තුවෙන්',
+                            awaiting_pharmacy_production: 'Pharmacy නිෂ්පාදනය සඳහා යොමු කර ඇත'
+                          }[relatedRequest.status] || 'පරිපාලක වෙත යවන ලදී';
                           return (
                             <div style={{ marginTop: '8px', borderRadius: '8px', padding: '8px', background: relatedRequest.status === 'approved' ? '#ecfdf5' : '#fff7ed', color: relatedRequest.status === 'approved' ? '#065f46' : '#9a3412', textAlign: 'center', fontWeight: '600', fontSize: '12px' }}>
-                              {relatedRequest.status === 'approved' ? 'අනුමත වී Supplier වෙත යවා ඇත' : 'පරිපාලක වෙත යවන ලදී'}
+                              {statusMessage}
                             </div>
                           );
                         }

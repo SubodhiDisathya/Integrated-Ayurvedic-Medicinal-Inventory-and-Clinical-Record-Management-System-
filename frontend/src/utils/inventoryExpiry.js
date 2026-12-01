@@ -91,9 +91,9 @@ export const getInventoryExpiryUpdates = (item) => {
 
   let hasConfiguredCode = false;
   const itemExpiryDate = getExpiryDateForInventoryCode(item.itemCode);
-  if (itemExpiryDate) {
-    hasConfiguredCode = true;
+  if (itemExpiryDate && item.expiryDateSource !== 'production') {
     if (item.expiryDate !== itemExpiryDate) {
+      hasConfiguredCode = true;
       updates.expiryDate = itemExpiryDate;
     }
   }
@@ -102,8 +102,9 @@ export const getInventoryExpiryUpdates = (item) => {
     const expiryDate = getExpiryDateForInventoryCode(itemCode);
     if (!expiryDate) continue;
 
-    hasConfiguredCode = true;
+    if (item.packageExpiryDateSources?.[packageUnit] === 'production') continue;
     if (item.packageExpiryDates?.[packageUnit] !== expiryDate) {
+      hasConfiguredCode = true;
       updates[`packageExpiryDates.${packageUnit}`] = expiryDate;
     }
   }

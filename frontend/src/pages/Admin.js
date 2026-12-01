@@ -2,10 +2,11 @@ import React, { useState, useEffect } from 'react';
 
 // Firebase Imports
 import { db } from '../firebase/firebase';
-import { collection, doc, deleteDoc, onSnapshot, serverTimestamp, updateDoc, writeBatch } from 'firebase/firestore';
-import { getLowStockRequestIngredients } from '../utils/inventoryStock';
+import { arrayUnion, collection, doc, deleteDoc, onSnapshot, runTransaction, serverTimestamp, Timestamp, updateDoc, writeBatch } from 'firebase/firestore';
+import { DEFAULT_INVENTORY_THRESHOLD, getLowStockRequestIngredients } from '../utils/inventoryStock';
 import {
   calculateRecipeProductionEstimate,
+  convertIngredientQuantity,
   DEFAULT_MEDICINE_RECIPES,
   ensureDefaultMedicineRecipes,
   getIngredientProductionEstimates,
@@ -56,6 +57,9 @@ export default function Admin() {
   const [acceptingRequestId, setAcceptingRequestId] = useState('');
   const [sentRequestsOpen, setSentRequestsOpen] = useState(false);
   const [expandedSentRequestId, setExpandedSentRequestId] = useState('');
+  const [followUpIngredientForm, setFollowUpIngredientForm] = useState(null);
+  const [sendingFollowUpRequest, setSendingFollowUpRequest] = useState(false);
+  const [verifyingDeliveryId, setVerifyingDeliveryId] = useState('');
 
   useEffect(() => {
     const updateUserStats = (usersList) => {
@@ -133,7 +137,7 @@ export default function Admin() {
         snapshot.docs.forEach((ingredientDoc) => {
           const ingredient = ingredientDoc.data();
           const nameKey = normalizeIngredientName(ingredient.name);
-          if (nameKey) ingredientsByName[nameKey] = ingredient;
+          if (nameKey) ingredientsByName[nameKey] = { id: ingredientDoc.id, ...ingredient };
         });
         setIngredientStockByName(ingredientsByName);
       },
@@ -370,6 +374,313 @@ export default function Admin() {
       : `${ingredient.name} ${ingredient.quantity}${ingredient.unit || ''}`
   ).join(', ');
 
+  const toggleSentRequestDetails = (request) => {
+    if (expandedSentRequestId === request.id) {
+      setExpandedSentRequestId('');
+      setFollowUpIngredientForm((current) =>
+        current?.requestId === request.id ? null : current
+      );
+      return;
+    }
+
+    const requestIngredients = getRequestIngredientDetails(request);
+    setExpandedSentRequestId(request.id);
+    setFollowUpIngredientForm({
+      requestId: request.id,
+      ingredientName: requestIngredients[0]?.name || '',
+      unit: requestIngredients[0]?.unit || '',
+      supplierId: '',
+      expectedDate: getDateInputValue(new Date())
+    });
+  };
+
+  const updateFollowUpIngredientForm = (request, updates) => {
+    const firstIngredient = getRequestIngredientDetails(request)[0];
+    setFollowUpIngredientForm((current) => ({
+      ...(current?.requestId === request.id
+        ? current
+        : {
+          requestId: request.id,
+          ingredientName: firstIngredient?.name || '',
+          unit: firstIngredient?.unit || '',
+          supplierId: '',
+          expectedDate: getDateInputValue(new Date())
+        }),
+      ...updates
+    }));
+  };
+
+  const handleVerifySupplierDelivery = async (event, request, supplierRequest) => {
+    event.preventDefault();
+    const formData = new FormData(event.currentTarget);
+    const reportedIngredients = supplierRequest.deliveryReport?.ingredients || [];
+    if (reportedIngredients.length === 0) {
+      alert('Supplier භාරදුන් අමුද්‍රව්‍ය විස්තර ඇතුළත් කර නැත.');
+      return;
+    }
+
+    const verifiedIngredients = reportedIngredients.map((ingredient, index) => ({
+      name: ingredient.name,
+      quantity: Number(String(formData.get(`receivedQuantity-${index}`) || '').trim().replace(',', '.')),
+      unit: ingredient.unit || ''
+    }));
+    if (verifiedIngredients.some((ingredient) =>
+      !Number.isFinite(ingredient.quantity) || ingredient.quantity < 0
+    ) || !verifiedIngredients.some((ingredient) => ingredient.quantity > 0)) {
+      alert('තහවුරු කරන ලද ප්‍රමාණ නිවැරදිව ඇතුළත් කරන්න. අවම වශයෙන් එක් ප්‍රමාණයක් 0 ට වැඩි විය යුතුය.');
+      return;
+    }
+
+    const stockAdjustmentsByName = new Map();
+    for (const ingredient of verifiedIngredients) {
+      const nameKey = normalizeIngredientName(ingredient.name);
+      const existingAdjustment = stockAdjustmentsByName.get(nameKey);
+      if (existingAdjustment) {
+        const quantityInAdjustmentUnit =
+          !existingAdjustment.unit ||
+          !ingredient.unit ||
+          existingAdjustment.unit.toLocaleLowerCase() === ingredient.unit.toLocaleLowerCase()
+            ? ingredient.quantity
+            : convertIngredientQuantity(ingredient.quantity, ingredient.unit, existingAdjustment.unit);
+        if (quantityInAdjustmentUnit === null) {
+          alert(`"${ingredient.name}" සඳහා ඒකක වෙනස් බැවින් තහවුරු කළ නොහැක.`);
+          return;
+        }
+        existingAdjustment.quantity += quantityInAdjustmentUnit;
+        existingAdjustment.unit = existingAdjustment.unit || ingredient.unit;
+      } else {
+        const existing = ingredientStockByName[nameKey];
+        stockAdjustmentsByName.set(nameKey, {
+          name: ingredient.name,
+          unit: ingredient.unit,
+          quantity: ingredient.quantity,
+          ref: existing?.id
+            ? doc(db, 'ingredients', existing.id)
+            : doc(collection(db, 'ingredients'))
+        });
+      }
+    }
+    const ingredientAdjustments = Array.from(stockAdjustmentsByName.values());
+    const ingredientReferences = ingredientAdjustments.map((adjustment) => adjustment.ref);
+    const relatedSupplierRequestIds = supplierResponses.filter((item) =>
+      item.lowStockRequestId === request.id
+    ).map((item) => item.id);
+
+    setVerifyingDeliveryId(supplierRequest.id);
+    try {
+      await runTransaction(db, async (transaction) => {
+        const supplierRequestRef = doc(db, 'supplier_requests', supplierRequest.id);
+        const lowStockRequestRef = doc(db, 'low_stock_requests', request.id);
+        const [supplierRequestSnapshot, lowStockRequestSnapshot] = await Promise.all([
+          transaction.get(supplierRequestRef),
+          transaction.get(lowStockRequestRef)
+        ]);
+        if (!supplierRequestSnapshot.exists() || !lowStockRequestSnapshot.exists()) {
+          throw new Error('The delivery request no longer exists.');
+        }
+        if (supplierRequestSnapshot.data().deliveryVerification) {
+          throw new Error('This delivery has already been verified.');
+        }
+        const currentDeliveryReport = supplierRequestSnapshot.data().deliveryReport;
+        if (!currentDeliveryReport) {
+          throw new Error('The supplier has not reported a delivery.');
+        }
+        const currentReportedIngredients = currentDeliveryReport.ingredients || [];
+        if (
+          currentReportedIngredients.length !== reportedIngredients.length ||
+          currentReportedIngredients.some((ingredient, index) =>
+            normalizeIngredientName(ingredient.name) !== normalizeIngredientName(reportedIngredients[index].name) ||
+            Number(ingredient.quantity) !== Number(reportedIngredients[index].quantity) ||
+            String(ingredient.unit || '').trim().toLocaleLowerCase() !==
+              String(reportedIngredients[index].unit || '').trim().toLocaleLowerCase()
+          )
+        ) {
+          throw new Error('The supplier delivery report changed. Refresh and verify the latest quantities.');
+        }
+
+        const ingredientSnapshots = await Promise.all(
+          ingredientReferences.map((ingredientRef) => transaction.get(ingredientRef))
+        );
+        const parentData = lowStockRequestSnapshot.data();
+        const supplierRequestIds = Array.from(new Set([
+          ...(parentData.supplierRequestIds || []),
+          ...relatedSupplierRequestIds,
+          supplierRequest.id
+        ]));
+        const relatedRequestSnapshots = await Promise.all(supplierRequestIds.map((id) =>
+          transaction.get(doc(db, 'supplier_requests', id))
+        ));
+        ingredientAdjustments.forEach((ingredient, index) => {
+          const ingredientSnapshot = ingredientSnapshots[index];
+          if (ingredientSnapshot.exists()) {
+            const data = ingredientSnapshot.data();
+            const existingUnit = String(data.unit || '').trim();
+            const incomingUnit = String(ingredient.unit || '').trim();
+            const quantityInExistingUnit =
+              !existingUnit ||
+              !incomingUnit ||
+              existingUnit.toLocaleLowerCase() === incomingUnit.toLocaleLowerCase()
+                ? ingredient.quantity
+                : convertIngredientQuantity(ingredient.quantity, incomingUnit, existingUnit);
+            if (quantityInExistingUnit === null) {
+              throw new Error(`Unit mismatch for ${ingredient.name}.`);
+            }
+            transaction.update(ingredientReferences[index], {
+              quantity: (Number(data.quantity) || 0) + quantityInExistingUnit,
+              ...(!existingUnit && incomingUnit ? { unit: incomingUnit } : {}),
+              updatedAt: serverTimestamp()
+            });
+          } else {
+            transaction.set(ingredientReferences[index], {
+              name: ingredient.name,
+              quantity: ingredient.quantity,
+              unit: ingredient.unit || 'ඒකක',
+              minLevel: DEFAULT_INVENTORY_THRESHOLD,
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp()
+            });
+          }
+        });
+
+        const currentProduction = parentData.pharmacyProduction || {};
+        const isMedicineRequest = parentData.requestType !== 'ingredient';
+        if (isMedicineRequest && currentProduction.status !== 'completed') {
+          const verifiedDeliveryRequestIds = supplierRequestIds.filter((id, index) =>
+            id === supplierRequest.id ||
+            (relatedRequestSnapshots[index].exists() &&
+              Boolean(relatedRequestSnapshots[index].data().deliveryVerification))
+          );
+          const deliveryRequestIds = Array.from(new Set([
+            ...(currentProduction.deliveryRequestIds || []),
+            ...verifiedDeliveryRequestIds
+          ]));
+          transaction.update(lowStockRequestRef, {
+            status: 'awaiting_pharmacy_production',
+            supplierRequestIds,
+            pharmacyProduction: {
+              ...currentProduction,
+              status: 'pending',
+              itemName: parentData.itemName || parentData.productionEstimate?.medicineName || '',
+              itemCode: parentData.itemCode || '',
+              packageUnit: parentData.packageUnit || null,
+              expectedQuantity: Number(parentData.quantity) || 0,
+              recipeId: parentData.productionEstimate?.recipeId || currentProduction.recipeId || null,
+              deliveryRequestIds,
+              dueAt: currentProduction.dueAt || Timestamp.fromDate(new Date(Date.now() + 24 * 60 * 60 * 1000)),
+              createdAt: currentProduction.createdAt || serverTimestamp(),
+              updatedAt: serverTimestamp()
+            },
+            updatedAt: serverTimestamp()
+          });
+        } else if (!isMedicineRequest) {
+          transaction.update(lowStockRequestRef, {
+            status: 'delivery_verified',
+            updatedAt: serverTimestamp()
+          });
+        }
+
+        transaction.update(supplierRequestRef, {
+          status: 'delivery_verified',
+          deliveryVerification: {
+            ingredients: verifiedIngredients,
+            verifiedAt: serverTimestamp()
+          },
+          updatedAt: serverTimestamp()
+        });
+      });
+    } catch (error) {
+      console.error('Error verifying supplier delivery:', error);
+      alert(`භාරදුන් අමුද්‍රව්‍ය තහවුරු කර Pharmacy වෙත යැවීමට නොහැකි විය. ${error.message || ''}`);
+    } finally {
+      setVerifyingDeliveryId('');
+    }
+  };
+
+  const handleFollowUpIngredientSubmit = async (event, request, ingredient) => {
+    event.preventDefault();
+    if (!followUpIngredientForm || followUpIngredientForm.requestId !== request.id) return;
+
+    const formElement = event.currentTarget;
+    const formData = new FormData(formElement);
+    const quantity = Number(String(formData.get('quantity') || '').trim().replace(',', '.'));
+    if (!Number.isFinite(quantity) || quantity <= 0) {
+      alert('යැවීමට අවශ්‍ය ප්‍රමාණය නිවැරදිව ඇතුළත් කරන්න.');
+      return;
+    }
+    if (!followUpIngredientForm.expectedDate) {
+      alert('අවශ්‍ය දිනය තෝරන්න.');
+      return;
+    }
+
+    const supplier = suppliers.find((item) => item.id === followUpIngredientForm.supplierId);
+    if (!supplier) {
+      alert('වෙනත් සැපයුම්කරුවෙකු තෝරන්න.');
+      return;
+    }
+    const supplierName = supplier.companyName || supplier.name || supplier.email;
+    const relatedSupplierRequests = supplierResponses.filter((item) =>
+      item.lowStockRequestId === request.id
+    );
+    const alreadyRequestedFromSupplier = relatedSupplierRequests.some((item) =>
+      item.supplierId === supplier.id &&
+      (
+        !item.followUpRequest ||
+        normalizeIngredientName(item.ingredientName) === normalizeIngredientName(ingredient.name)
+      )
+    );
+    if (alreadyRequestedFromSupplier) {
+      alert('මෙම අමුද්‍රව්‍යය සඳහා තෝරාගත් Supplier වෙත දැනටමත් ඉල්ලීමක් යවා ඇත.');
+      return;
+    }
+
+    setSendingFollowUpRequest(true);
+    try {
+      const supplierRequestRef = doc(collection(db, 'supplier_requests'));
+      const batch = writeBatch(db);
+      batch.set(supplierRequestRef, {
+        requestNumber: `SR-${Date.now().toString().slice(-8)}`,
+        lowStockRequestId: request.id,
+        requestType: 'ingredient',
+        supplierId: supplier.id,
+        supplierName,
+        supplierEmail: supplier.email || '',
+        ingredientName: ingredient.name,
+        ingredientNames: [ingredient.name],
+        ingredients: [{ name: ingredient.name, quantity, unit: ingredient.unit || '' }],
+        quantity,
+        unit: ingredient.unit || '',
+        expectedDate: followUpIngredientForm.expectedDate,
+        deliveryDate: null,
+        status: 'approved',
+        followUpRequest: true,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp()
+      });
+      batch.update(doc(db, 'low_stock_requests', request.id), {
+        supplierRequestIds: arrayUnion(supplierRequestRef.id),
+        updatedAt: serverTimestamp()
+      });
+      await batch.commit();
+      formElement.reset();
+      setFollowUpIngredientForm((current) => ({
+        ...(current?.requestId === request.id
+          ? current
+          : {
+            requestId: request.id,
+            ingredientName: ingredient.name,
+            unit: ingredient.unit || '',
+            expectedDate: getDateInputValue(new Date())
+          }),
+        supplierId: ''
+      }));
+    } catch (error) {
+      console.error('Error sending ingredient follow-up request:', error);
+      alert('වෙනත් සැපයුම්කරුට ඉල්ලීම යැවීමේදී දෝෂයක් ඇති විය.');
+    } finally {
+      setSendingFollowUpRequest(false);
+    }
+  };
+
   const handleAcceptSupplyRequest = async (request) => {
     const supplierIds = supplierSelections[request.id] || [];
     if (supplierIds.length === 0) {
@@ -407,6 +718,7 @@ export default function Admin() {
         supplier.companyName || supplier.name || supplier.email
       );
       const batch = writeBatch(db);
+      const supplierRequestRefs = selectedSuppliers.map(() => doc(collection(db, 'supplier_requests')));
       const supplierIngredientDetails = request.requestType === 'ingredient'
         ? ingredientDetails.map(({ name }) => ({ name }))
         : ingredientDetails;
@@ -415,7 +727,7 @@ export default function Admin() {
         : {};
 
       selectedSuppliers.forEach((supplier, index) => {
-        batch.set(doc(collection(db, 'supplier_requests')), {
+        batch.set(supplierRequestRefs[index], {
           requestNumber,
           lowStockRequestId: request.id,
           requestType: request.requestType || 'medicine',
@@ -442,6 +754,7 @@ export default function Admin() {
         supplierNames,
         supplierId: selectedSuppliers.length === 1 ? selectedSuppliers[0].id : null,
         supplierName: supplierNames.join(', '),
+        supplierRequestIds: arrayUnion(...supplierRequestRefs.map((supplierRequestRef) => supplierRequestRef.id)),
         requestNumber,
         acceptedAt: serverTimestamp(),
         updatedAt: serverTimestamp()
@@ -497,8 +810,18 @@ export default function Admin() {
       limitingIngredient: liveEstimateCalculation.limitingIngredient
     }
     : null;
-  const pendingSupplyRequests = supplyRequests.filter((request) => request.status !== 'approved');
-  const sentSupplyRequests = supplyRequests.filter((request) => request.status === 'approved');
+  const sentSupplyWorkflowStatuses = new Set([
+    'awaiting_supplier_deliveries',
+    'awaiting_pharmacy_production',
+    'production_completed',
+    'delivery_verified'
+  ]);
+  const pendingSupplyRequests = supplyRequests.filter((request) =>
+    request.status !== 'approved' && !sentSupplyWorkflowStatuses.has(request.status)
+  );
+  const sentSupplyRequests = supplyRequests.filter((request) =>
+    request.status === 'approved' || sentSupplyWorkflowStatuses.has(request.status)
+  );
 
   return (
     <div className="admin-page-scope">
@@ -711,7 +1034,49 @@ export default function Admin() {
                         const requestSupplierResponses = supplierResponses.filter((supplierRequest) =>
                           supplierRequest.lowStockRequestId === request.id &&
                           supplierRequest.supplierResponse
+                        ).sort((left, right) => {
+                          const leftDate = left.supplierResponse.proposedDeliveryDate || '9999-12-31';
+                          const rightDate = right.supplierResponse.proposedDeliveryDate || '9999-12-31';
+                          return leftDate.localeCompare(rightDate);
+                        });
+                        const relatedSupplierRequests = supplierResponses.filter((supplierRequest) =>
+                          supplierRequest.lowStockRequestId === request.id
                         );
+                        const followUpSupplierRequests = relatedSupplierRequests.filter((supplierRequest) =>
+                          supplierRequest.followUpRequest
+                        );
+                        const requestIngredients = getRequestIngredientDetails(request);
+                        const selectedFollowUpIngredient = requestIngredients.find((ingredient) =>
+                          normalizeIngredientName(ingredient.name) ===
+                          normalizeIngredientName(followUpIngredientForm?.requestId === request.id
+                            ? followUpIngredientForm.ingredientName
+                            : requestIngredients[0]?.name)
+                        ) || requestIngredients[0];
+                        const availableFollowUpSuppliers = suppliers.filter((supplier) =>
+                          !relatedSupplierRequests.some((supplierRequest) =>
+                            !supplierRequest.followUpRequest && supplierRequest.supplierId === supplier.id
+                          ) &&
+                          !followUpSupplierRequests.some((supplierRequest) =>
+                            supplierRequest.supplierId === supplier.id &&
+                            normalizeIngredientName(supplierRequest.ingredientName) ===
+                            normalizeIngredientName(selectedFollowUpIngredient?.name)
+                          )
+                        );
+                        const selectedFollowUpSupplier = availableFollowUpSuppliers.find((supplier) =>
+                          supplier.id === followUpIngredientForm?.supplierId
+                        );
+                        const selectedFollowUpSupplierName = selectedFollowUpSupplier
+                          ? selectedFollowUpSupplier.companyName || selectedFollowUpSupplier.name || selectedFollowUpSupplier.email
+                          : '';
+                        const workflowStatusLabel = request.status === 'awaiting_supplier_deliveries'
+                          ? 'Supplier භාරදීම සහ Admin තහවුරු කිරීම බලාපොරොත්තුවෙන්'
+                          : request.status === 'awaiting_pharmacy_production'
+                            ? 'Pharmacy නිෂ්පාදනය සඳහා යොමු කර ඇත'
+                            : request.status === 'production_completed'
+                              ? `Pharmacy නිෂ්පාදනය සම්පූර්ණයි · ${request.pharmacyProduction?.producedQuantity || 0} · කල් ඉකුත් වීම: ${request.pharmacyProduction?.expiryDate || '—'}`
+                              : request.status === 'delivery_verified'
+                                ? 'භාරදුන් අමුද්‍රව්‍ය Admin විසින් තහවුරු කර ඇත'
+                                : 'Supplier වෙත යවා ඇත';
 
                         return (
                           <React.Fragment key={request.id}>
@@ -725,14 +1090,14 @@ export default function Admin() {
                               </td>
                               <td><strong>{request.supplierNames?.join(', ') || request.supplierName || '—'}</strong></td>
                               <td>
-                                <span style={{ display: 'block', color: '#137333', fontWeight: '600' }}>Supplier වෙත යවා ඇත</span>
+                                <span style={{ display: 'block', color: request.status === 'production_completed' ? '#166534' : '#137333', fontWeight: '600' }}>
+                                  {workflowStatusLabel}
+                                </span>
                                 <button
                                   type="button"
                                   aria-expanded={expandedSentRequestId === request.id}
                                   aria-controls={`sent-request-details-${request.id}`}
-                                  onClick={() => setExpandedSentRequestId((current) =>
-                                    current === request.id ? '' : request.id
-                                  )}
+                                  onClick={() => toggleSentRequestDetails(request)}
                                   style={{ marginTop: '6px', padding: '5px 8px', border: '1px solid #d1ddd5', borderRadius: '6px', background: '#fff', color: '#155e3f', cursor: 'pointer' }}
                                 >
                                   {expandedSentRequestId === request.id
@@ -784,12 +1149,205 @@ export default function Admin() {
                                               සටහන: {supplierRequest.supplierResponse.note}
                                             </small>
                                           )}
+                                          {supplierRequest.deliveryReport && (
+                                            <div style={{ marginTop: '10px', padding: '9px', borderRadius: '6px', background: '#fff', color: '#334155' }}>
+                                              <strong>Supplier භාරදුන් බව දැනුම්දී ඇත · {supplierRequest.deliveryReport.deliveredDate}</strong>
+                                              {supplierRequest.deliveryReport.ingredients?.map((ingredient, index) => (
+                                                <div key={`${ingredient.name}-${index}`} style={{ marginTop: '4px' }}>
+                                                  {ingredient.name}: {ingredient.quantity} {ingredient.unit || ''}
+                                                </div>
+                                              ))}
+                                              {supplierRequest.deliveryReport.note && (
+                                                <small style={{ display: 'block', marginTop: '4px' }}>
+                                                  සටහන: {supplierRequest.deliveryReport.note}
+                                                </small>
+                                              )}
+                                              {supplierRequest.deliveryVerification ? (
+                                                <div style={{ marginTop: '8px', color: '#166534' }}>
+                                                  <strong>Admin තහවුරු කළ ප්‍රමාණ</strong>
+                                                  {supplierRequest.deliveryVerification.ingredients?.map((ingredient, index) => (
+                                                    <div key={`${ingredient.name}-${index}`}>
+                                                      {ingredient.name}: {ingredient.quantity} {ingredient.unit || ''}
+                                                    </div>
+                                                  ))}
+                                                </div>
+                                              ) : (
+                                                <form
+                                                  key={`${supplierRequest.id}-${supplierRequest.deliveryReport.reportedAt?.toMillis?.() || supplierRequest.deliveryReport.deliveredDate}`}
+                                                  onSubmit={(event) => handleVerifySupplierDelivery(event, request, supplierRequest)}
+                                                  style={{ display: 'grid', gap: '8px', marginTop: '10px' }}
+                                                >
+                                                  <strong>ලැබුණු ප්‍රමාණ පරීක්ෂා කර Pharmacy වෙත යවන්න</strong>
+                                                  {supplierRequest.deliveryReport.ingredients?.map((ingredient, index) => (
+                                                    <label key={`${ingredient.name}-${index}`} style={{ display: 'grid', gridTemplateColumns: 'minmax(130px, 1fr) minmax(140px, 200px)', gap: '8px', alignItems: 'center', fontSize: '12px' }}>
+                                                      <span>{ingredient.name} ({ingredient.unit || 'ඒකක'})</span>
+                                                      <input
+                                                        type="text"
+                                                        inputMode="decimal"
+                                                        pattern="[0-9]+([.,][0-9]+)?"
+                                                        name={`receivedQuantity-${index}`}
+                                                        defaultValue={String(ingredient.quantity)}
+                                                        required
+                                                        disabled={verifyingDeliveryId === supplierRequest.id}
+                                                        style={{ width: '100%', padding: '7px', border: '1px solid #d5ded7', borderRadius: '6px' }}
+                                                      />
+                                                    </label>
+                                                  ))}
+                                                  <button
+                                                    type="submit"
+                                                    disabled={verifyingDeliveryId === supplierRequest.id}
+                                                    style={{ justifySelf: 'start', padding: '8px 11px', border: 0, borderRadius: '6px', background: '#1a5a38', color: '#fff', cursor: 'pointer' }}
+                                                  >
+                                                    {verifyingDeliveryId === supplierRequest.id
+                                                      ? 'පරීක්ෂා කරමින්...'
+                                                      : 'ප්‍රමාණ තහවුරු කර Pharmacy වෙත යවන්න'}
+                                                  </button>
+                                                </form>
+                                              )}
+                                            </div>
+                                          )}
                                         </div>
                                       ))
                                     ) : (
                                       <p style={{ margin: '8px 0 0', color: '#64748b' }}>තවම Supplier ප්‍රතිචාරයක් ලැබී නැත.</p>
                                     )}
                                   </div>
+                                  <section style={{ marginTop: '12px', padding: '14px', border: '1px solid #ead8b5', borderRadius: '10px', background: '#fffaf0' }}>
+                                    <strong style={{ display: 'block', color: '#7c4a03' }}>
+                                      අමුද්‍රව්‍යයක් වෙනත් Supplier කෙනෙකුට වෙනම යවන්න
+                                    </strong>
+                                    <p style={{ margin: '5px 0 12px', fontSize: '13px', color: '#765b32' }}>
+                                      අමුද්‍රව්‍යය තෝරා, අවශ්‍ය ප්‍රමාණය ඇතුළත් කර, Supplier කෙනෙකු තෝරා යවන්න.
+                                    </p>
+                                    {selectedFollowUpIngredient ? (
+                                      <form
+                                        onSubmit={(event) => handleFollowUpIngredientSubmit(event, request, selectedFollowUpIngredient)}
+                                        style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '10px', alignItems: 'end' }}
+                                      >
+                                        <label style={{ fontSize: '12px', fontWeight: '600' }}>
+                                          අමුද්‍රව්‍යය
+                                          <select
+                                            required
+                                            value={followUpIngredientForm?.requestId === request.id
+                                              ? followUpIngredientForm.ingredientName
+                                              : selectedFollowUpIngredient.name}
+                                            onChange={(event) => {
+                                              const ingredientName = event.currentTarget.value;
+                                              const ingredient = requestIngredients.find((item) => item.name === ingredientName);
+                                              updateFollowUpIngredientForm(request, {
+                                                ingredientName: ingredient?.name || '',
+                                                unit: ingredient?.unit || '',
+                                                supplierId: ''
+                                              });
+                                            }}
+                                            disabled={sendingFollowUpRequest}
+                                            style={{ display: 'block', width: '100%', marginTop: '4px', padding: '9px', border: '1px solid #d5ded7', borderRadius: '6px', background: '#fff' }}
+                                          >
+                                            {requestIngredients.map((ingredient, index) => (
+                                              <option key={`${ingredient.name}-${index}`} value={ingredient.name}>
+                                                {ingredient.name}
+                                              </option>
+                                            ))}
+                                          </select>
+                                        </label>
+                                        <label style={{ fontSize: '12px', fontWeight: '600' }}>
+                                          යැවිය යුතු ප්‍රමාණය ({selectedFollowUpIngredient.unit || 'ඒකක'})
+                                          <input
+                                            key={`${request.id}-${selectedFollowUpIngredient.name}`}
+                                            type="text"
+                                            inputMode="decimal"
+                                            pattern="[0-9]+([.,][0-9]+)?"
+                                            required
+                                            name="quantity"
+                                            defaultValue=""
+                                            disabled={sendingFollowUpRequest}
+                                            style={{ display: 'block', width: '100%', marginTop: '4px', padding: '9px', border: '1px solid #d5ded7', borderRadius: '6px' }}
+                                          />
+                                        </label>
+                                        <label style={{ fontSize: '12px', fontWeight: '600' }}>
+                                          වෙනත් Supplier
+                                          <select
+                                            required
+                                            value={followUpIngredientForm?.requestId === request.id ? followUpIngredientForm.supplierId : ''}
+                                            onChange={(event) => {
+                                              const supplierId = event.currentTarget.value;
+                                              updateFollowUpIngredientForm(request, { supplierId });
+                                            }}
+                                            disabled={sendingFollowUpRequest || availableFollowUpSuppliers.length === 0}
+                                            style={{ display: 'block', width: '100%', marginTop: '4px', padding: '9px', border: '1px solid #d5ded7', borderRadius: '6px', background: '#fff' }}
+                                          >
+                                            <option value="">Supplier තෝරන්න</option>
+                                            {availableFollowUpSuppliers.map((supplier) => (
+                                              <option key={supplier.id} value={supplier.id}>
+                                                {supplier.companyName || supplier.name || supplier.email}
+                                                {supplier.email && supplier.email !== (supplier.companyName || supplier.name)
+                                                  ? ` (${supplier.email})`
+                                                  : ''}
+                                              </option>
+                                            ))}
+                                          </select>
+                                        </label>
+                                        {selectedFollowUpSupplier && (
+                                          <div style={{ gridColumn: '1 / -1', padding: '9px 11px', borderRadius: '6px', background: '#ecfdf3', color: '#166534', fontSize: '13px' }}>
+                                            මෙම ඉල්ලීම යවනු ලබන්නේ: <strong>{selectedFollowUpSupplierName}</strong>
+                                            {selectedFollowUpSupplier.email && selectedFollowUpSupplier.email !== selectedFollowUpSupplierName
+                                              ? ` (${selectedFollowUpSupplier.email})`
+                                              : ''}
+                                          </div>
+                                        )}
+                                        <label style={{ fontSize: '12px', fontWeight: '600' }}>
+                                          අවශ්‍ය දිනය
+                                          <input
+                                            type="date"
+                                            min={getDateInputValue(new Date())}
+                                            required
+                                            value={followUpIngredientForm?.requestId === request.id
+                                              ? followUpIngredientForm.expectedDate
+                                              : getDateInputValue(new Date())}
+                                            onChange={(event) => {
+                                              const expectedDate = event.currentTarget.value;
+                                              updateFollowUpIngredientForm(request, { expectedDate });
+                                            }}
+                                            disabled={sendingFollowUpRequest}
+                                            style={{ display: 'block', width: '100%', marginTop: '4px', padding: '9px', border: '1px solid #d5ded7', borderRadius: '6px' }}
+                                          />
+                                        </label>
+                                        <button
+                                          type="submit"
+                                          disabled={sendingFollowUpRequest || availableFollowUpSuppliers.length === 0}
+                                          style={{ padding: '10px 14px', border: 0, borderRadius: '6px', background: '#1a5a38', color: '#fff', cursor: 'pointer' }}
+                                        >
+                                          {sendingFollowUpRequest ? 'යවමින්...' : 'Supplier වෙත යවන්න'}
+                                        </button>
+                                        {availableFollowUpSuppliers.length === 0 && (
+                                          <small style={{ color: '#9a3412' }}>
+                                            මුල් ඉල්ලීම යැවූ අයට අමතර වෙනත් Supplier ගිණුමක් නොමැත.
+                                          </small>
+                                        )}
+                                      </form>
+                                    ) : (
+                                      <p style={{ margin: 0 }}>මෙම ඉල්ලීමට අමුද්‍රව්‍ය තෝරාගත නොහැක.</p>
+                                    )}
+                                    {followUpSupplierRequests.length > 0 && (
+                                      <div style={{ marginTop: '14px', paddingTop: '10px', borderTop: '1px solid #ead8b5' }}>
+                                        <strong style={{ fontSize: '13px' }}>වෙනත් Supplier වෙත යැවූ ඉල්ලීම්</strong>
+                                        {followUpSupplierRequests.map((supplierRequest) => {
+                                          const suppliedIngredient = supplierRequest.supplierResponse?.ingredients?.find((item) =>
+                                            normalizeIngredientName(item.name) === normalizeIngredientName(supplierRequest.ingredientName)
+                                          );
+                                          return (
+                                            <small key={supplierRequest.id} style={{ display: 'block', marginTop: '5px' }}>
+                                              {supplierRequest.ingredientName}: {supplierRequest.quantity} {supplierRequest.unit || ''}
+                                              {' · '}{supplierRequest.supplierName || 'Supplier'}
+                                              {' · '}{suppliedIngredient
+                                                ? `සැපයිය හැකි ${suppliedIngredient.quantity} ${suppliedIngredient.unit || supplierRequest.unit || ''} (${supplierRequest.supplierResponse.proposedDeliveryDate || 'දිනයක් සඳහන් නැත'})`
+                                                : 'ප්‍රතිචාරය බලාපොරොත්තුවෙන්'}
+                                            </small>
+                                          );
+                                        })}
+                                      </div>
+                                    )}
+                                  </section>
                                 </td>
                               </tr>
                             )}

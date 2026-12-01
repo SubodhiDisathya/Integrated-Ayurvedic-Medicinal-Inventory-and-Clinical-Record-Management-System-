@@ -224,6 +224,20 @@ const getIngredientUnit = (unit) => {
   return units[normalized] || { dimension: normalized, factor: 1 };
 };
 
+export const convertIngredientQuantity = (quantity, fromUnit, toUnit) => {
+  const amount = Number(quantity);
+  const sourceUnit = getIngredientUnit(fromUnit);
+  const targetUnit = getIngredientUnit(toUnit);
+  if (
+    !Number.isFinite(amount) ||
+    !sourceUnit.dimension ||
+    sourceUnit.dimension !== targetUnit.dimension
+  ) {
+    return null;
+  }
+  return amount * sourceUnit.factor / targetUnit.factor
+};
+
 export const getIngredientProductionEstimates = (
   recipes = [],
   ingredientName,
