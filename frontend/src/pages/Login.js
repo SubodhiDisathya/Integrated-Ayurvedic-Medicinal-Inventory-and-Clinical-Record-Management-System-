@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { signInWithEmailAndPassword } from 'firebase/auth';
-import { auth } from '../firebase/firebase';
+import { signInWithEmailAndPassword, signOut } from 'firebase/auth';
+import { doc, getDoc } from 'firebase/firestore';
+import { auth, db } from '../firebase/firebase';
 import './Login.css';
 
 // Images Import Links
@@ -20,20 +21,41 @@ export default function Login() {
     setError('');
 
     const form = e.target.elements;
-    const role = form.role.value;
     const email = form.email.value.trim();
     const password = form.password.value;
+    const selectedRole = form.role.value;
 
     setLoading(true);
 
     try {
-      await signInWithEmailAndPassword(auth, email, password);
+      const { user } = await signInWithEmailAndPassword(auth, email, password);
+      const profileSnapshot = await getDoc(doc(db, 'users', user.uid));
+      const role = profileSnapshot.exists() ? profileSnapshot.data().role : '';
+      const roleRoutes = {
+        doctor: '/doctor',
+        ticket: '/ticket-counter',
+        ticket_counter: '/ticket-counter',
+        staff: '/pharmacy/dashboard',
+        pharmacist: '/pharmacy/dashboard',
+        supplier: '/supplier',
+        admin: '/admin'
+      };
+      const destination = roleRoutes[role];
 
-      if (role === 'doctor') navigate('/doctor');
-      else if (role === 'ticket') navigate('/ticket-counter');
-     else if (role === 'staff' || role === 'pharmacist') navigate('/pharmacy/dashboard');
-      else if (role === 'supplier') navigate('/supplier');
-      else if (role === 'admin') navigate('/admin');
+      const accountRole = role === 'ticket' ? 'ticket_counter' : role;
+      if (selectedRole !== accountRole) {
+        await signOut(auth);
+        setError('තෝරාගත් භූමිකාව මෙම ගිණුමට නොගැළපේ.');
+        return;
+      }
+
+      if (!destination) {
+        await signOut(auth);
+        setError('මෙම ගිණුමට වලංගු භූමිකාවක් සකසා නැත. පරිපාලක අමතන්න.');
+        return;
+      }
+
+      navigate(destination, { replace: true });
 
     } catch (err) {
       if (err.code === 'auth/invalid-credential' || err.code === 'auth/wrong-password' || err.code === 'auth/user-not-found') {
@@ -128,23 +150,22 @@ export default function Login() {
 
             {error && <p className="error-msg" role="alert">{error}</p>}
 
-            {/* 1. භූමිකාව තෝරන්න */}
             <div className="input-group-cell">
-              <label>භූමිකාව තෝරන්න/ Choose Your Role</label>
+              <label>භූමිකාව තෝරන්න / Choose Your Role</label>
               <div className="input-with-icon">
                 <span className="field-icon">💼</span>
                 <select name="role" required defaultValue="">
-                  <option value="" disabled>ඔබේ භූමිකාව තෝරන්න/ Choose Your Role...</option>
-                  <option value="ticket">ප්‍රවේශපත්‍ර කවුන්ටරය/ Ticket Counter</option>
-                  <option value="doctor">වෛද්‍යවරයා/ Doctor</option>
-                  <option value="staff">ෆාමසිකරු / කාර්ය මණ්ඩලය/ Pharmacy Staff</option>
-                  <option value="supplier"> බාහිර සැපයුම්කරු/External Supplier</option>
-                  <option value="admin">පරිපාලක/ Admin</option>
+                  <option value="" disabled>ඔබේ භූමිකාව තෝරන්න / Choose Your Role...</option>
+                  <option value="ticket_counter">ප්‍රවේශපත්‍ර කවුන්ටරය / Ticket Counter</option>
+                  <option value="doctor">වෛද්‍යවරයා / Doctor</option>
+                  <option value="staff">ෆාමසිකරු / කාර්ය මණ්ඩලය / Pharmacy Staff</option>
+                  <option value="pharmacist">ෆාමසිකරු / Pharmacist</option>
+                  <option value="supplier">බාහිර සැපයුම්කරු / External Supplier</option>
+                  <option value="admin">පරිපාලක / Admin</option>
                 </select>
               </div>
             </div>
 
-            {/* 2. විද්‍යුත් තැපෑල */}
             <div className="input-group-cell">
               <label>විද්‍යුත් තැපෑල/ Email</label>
               <div className="input-with-icon">
@@ -153,7 +174,6 @@ export default function Login() {
               </div>
             </div>
 
-            {/* 3. මුරපදය */}
             <div className="input-group-cell">
               <label>මුරපදය/ Password</label>
               <div className="input-with-icon">

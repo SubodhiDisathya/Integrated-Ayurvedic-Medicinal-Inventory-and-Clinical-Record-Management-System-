@@ -75,3 +75,34 @@ export const groupVerifiedIngredientDeliveries = (deliveries = []) => {
     (right.verifiedAt?.toMillis?.() || 0) - (left.verifiedAt?.toMillis?.() || 0)
   );
 };
+
+export const getRemainingVerifiedDeliveryIngredients = (group, recipe, producedQuantity = 0) => {
+  const produced = Number(producedQuantity);
+  const safeProduced = Number.isFinite(produced) && produced > 0 ? produced : 0;
+  const normalize = (value) => String(value || '').trim().replace(/\s+/g, ' ').toLocaleLowerCase();
+
+  return (group?.ingredients || []).map((deliveredIngredient) => {
+    const deliveredUnit = normalize(deliveredIngredient.unit);
+    const consumedQuantity = (recipe?.ingredients || []).reduce((total, recipeIngredient) => {
+      if (normalize(recipeIngredient.name) !== normalize(deliveredIngredient.name)) return total;
+
+      const requiredPerUnit = Number(recipeIngredient.quantity);
+      if (!Number.isFinite(requiredPerUnit) || requiredPerUnit <= 0) return total;
+
+      const requiredUnit = normalize(recipeIngredient.unit);
+      const requiredQuantity = requiredPerUnit * safeProduced;
+      const convertedQuantity = convertIngredientQuantity(
+        requiredQuantity,
+        recipeIngredient.unit,
+        deliveredIngredient.unit
+      );
+      if (convertedQuantity !== null) return total + convertedQuantity;
+      return requiredUnit === deliveredUnit ? total + requiredQuantity : total;
+    }, 0);
+
+    return {
+      ...deliveredIngredient,
+      quantity: Math.max(0, Number(deliveredIngredient.quantity) - consumedQuantity)
+    };
+  }).filter((ingredient) => ingredient.quantity > 0);
+};

@@ -29,7 +29,9 @@ import {
   calculateRecipeProductionEstimate,
   convertIngredientQuantity
 } from '../../utils/medicineRecipes';
-import { groupVerifiedIngredientDeliveries } from '../../utils/ingredientDeliveries';
+import {
+  groupVerifiedIngredientDeliveries
+} from '../../utils/ingredientDeliveries';
 
 // Component & CSS Imports
 import SidebarPhar from '../../components/Sidebar_phar';
@@ -73,21 +75,16 @@ const getInventoryDisplayRows = (item) => {
   }];
 };
 
-const formatInventoryDateTime = (value) => {
-  const date = value?.toDate ? value.toDate() : value ? new Date(value) : null;
-  return date && !Number.isNaN(date.getTime()) ? date.toLocaleString() : '—';
-};
-
 export default function PharmacyInventory() {
   const navigate = useNavigate();
   const location = useLocation();
   const [inventory, setInventory] = useState([]);
   const [ingredientsInventory, setIngredientsInventory] = useState([]);
-  const [lowStockRequests, setLowStockRequests] = useState([]);
   const [verifiedIngredientDeliveries, setVerifiedIngredientDeliveries] = useState([]);
   const [productionRequests, setProductionRequests] = useState([]);
   const [medicineRecipes, setMedicineRecipes] = useState([]);
   const [submittingProductionId, setSubmittingProductionId] = useState(null);
+  const [productionErrors, setProductionErrors] = useState({});
   const [todaysUsage, setTodaysUsage] = useState({});
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
@@ -247,7 +244,6 @@ export default function PharmacyInventory() {
         id: requestDoc.id,
         ...requestDoc.data()
       }));
-      setLowStockRequests(requests);
       setProductionRequests(requests.filter((request) =>
           ['pending', 'waiting_for_deliveries'].includes(request.pharmacyProduction?.status)
         ));
@@ -483,8 +479,9 @@ export default function PharmacyInventory() {
     }
   };
 
-  const handleCompleteProduction = async (event, productionRequest) => {
+  const handleCompleteProduction = async (event, productionRequest, maxAllowedQuantity) => {
     event.preventDefault();
+    setProductionErrors((current) => ({ ...current, [productionRequest.id]: '' }));
     const formData = new FormData(event.currentTarget);
     const production = productionRequest.pharmacyProduction || {};
     const producedQuantity = Number(formData.get('producedQuantity'));
@@ -506,6 +503,13 @@ export default function PharmacyInventory() {
 
     if (!Number.isInteger(producedQuantity) || producedQuantity <= 0 || !validExpiryDate) {
       alert('නිෂ්පාදනය කළ නිවැරදි ප්‍රමාණයක් සහ අදින් පසු කල් ඉකුත් වන දිනයක් ඇතුළත් කරන්න.');
+      return;
+    }
+    if (producedQuantity > maxAllowedQuantity) {
+      setProductionErrors((current) => ({
+        ...current,
+        [productionRequest.id]: 'දැනට ඇති අමුද්‍රව්‍ය ප්‍රමාණයෙන් නිෂ්පාදනය කළ හැකි උපරිමය ඉක්මවා ඇත.'
+      }));
       return;
     }
 
@@ -539,7 +543,7 @@ export default function PharmacyInventory() {
         ingredientNameKeys.has(String(item.name || '').trim().replace(/\s+/g, ' ').toLocaleLowerCase())
       );
 
-      const productionResult = await runTransaction(db, async (transaction) => {
+      await runTransaction(db, async (transaction) => {
         const [requestSnapshot, medicineSnapshot, recipeSnapshot, ...ingredientSnapshots] = await Promise.all([
           transaction.get(requestRef),
           transaction.get(medicineRef),
@@ -556,7 +560,11 @@ export default function PharmacyInventory() {
           throw new Error('මෙම නිෂ්පාදන ඉල්ලීම දැනටමත් සම්පූර්ණ කර හෝ වෙනස් කර ඇත.');
         }
         const recipe = { id: recipeSnapshot.id, ...recipeSnapshot.data() };
-        const expectedQuantity = Number(currentProduction.expectedQuantity);
+        const expectedQuantity =
+          Number(requestData.productionEstimate?.possibleQuantity) ||
+          Number(currentProduction.expectedQuantity) ||
+          Number(requestData.quantity) ||
+          0;
         const totalProducedBefore = Number(
           currentProduction.totalProducedQuantity ?? currentProduction.producedQuantity
         ) || 0;
@@ -644,6 +652,7 @@ export default function PharmacyInventory() {
           status: productionComplete ? 'production_completed' : 'awaiting_pharmacy_production',
           pharmacyProduction: {
             ...currentProduction,
+            expectedQuantity,
             status: productionComplete ? 'completed' : 'pending',
             producedQuantity: totalProducedQuantity,
             totalProducedQuantity,
@@ -656,14 +665,13 @@ export default function PharmacyInventory() {
           },
           updatedAt: serverTimestamp()
         });
-        return { totalProducedQuantity, expectedQuantity, productionComplete };
       });
-      alert(productionResult.productionComplete
-        ? 'නිෂ්පාදනය සම්පූර්ණ කර ඖෂධ තොගය සහ කල් ඉකුත් වන දිනය යාවත්කාලීන කරන ලදී.'
-        : 'නිෂ්පාදිත ඖෂධ තොගයට එක් කළා. ඉතිරි ප්‍රමාණය පසුව නිෂ්පාදනය කළ හැක.');
     } catch (error) {
       console.error('Error completing Pharmacy production:', error);
-      alert(error.message || 'නිෂ්පාදනය සුරැකීමේදී දෝෂයක් ඇති විය.');
+      setProductionErrors((current) => ({
+        ...current,
+        [productionRequest.id]: error.message || 'නිෂ්පාදනය සුරැකීමේදී දෝෂයක් ඇති විය.'
+      }));
     } finally {
       setSubmittingProductionId(null);
     }
@@ -693,21 +701,6 @@ export default function PharmacyInventory() {
       console.error('Error deleting ingredient inventory item:', error);
       alert('අමුද්‍රව්‍ය තොගය මකා දැමීමේදී දෝෂයක් ඇති විය.');
     }
-  };
-
-  const handleOpenAddModal = () => {
-    setIsEditing(false);
-    setCurrentId(null);
-    setMedName(AYURVEDIC_MEDICINES[0]);
-    setCategory('Tablet');
-    setIngredients(getInventoryIngredients({ name: AYURVEDIC_MEDICINES[0] }));
-    setQuantity('');
-    setUnit('Tablets');
-    setBottleStock({ ...BOTTLE_STOCK_DEFAULTS });
-    setVolumePerBottleMl('');
-    setMinLevel(String(DEFAULT_INVENTORY_THRESHOLD));
-    setDosageOption(DOSAGE_OPTIONS[0]);
-    setShowModal(true);
   };
 
   const handleOpenEditModal = (item) => {
@@ -774,14 +767,26 @@ export default function PharmacyInventory() {
   const productionTaskViews = productionRequests.map((request) => {
     const production = request.pharmacyProduction || {};
     const recipe = medicineRecipes.find((item) => item.id === production.recipeId);
-    const estimate = recipe
-      ? calculateRecipeProductionEstimate(recipe, ingredientsInventory)
-      : null;
-    const expectedQuantity = Number(production.expectedQuantity) || 0;
+    const packageLabel = BOTTLE_STOCK_UNITS.find(
+      (unit) => unit.key === production.packageUnit
+    )?.label || recipe?.packageType || '';
+    const deliveryGroup = verifiedIngredientDeliveryGroups.find((group) => group.id === request.id);
+    const expectedQuantity =
+      Number(request.productionEstimate?.possibleQuantity) ||
+      Number(production.expectedQuantity) ||
+      Number(request.quantity) ||
+      0;
     const totalProducedQuantity = Number(
       production.totalProducedQuantity ?? production.producedQuantity
     ) || 0;
     const remainingQuantity = Math.max(0, expectedQuantity - totalProducedQuantity);
+    const estimate = recipe
+      ? calculateRecipeProductionEstimate(recipe, ingredientsInventory)
+      : null;
+    const adminEstimatedQuantity = Number(request.productionEstimate?.possibleQuantity);
+    const possibleQuantity = Number.isFinite(adminEstimatedQuantity) && adminEstimatedQuantity > 0
+      ? adminEstimatedQuantity
+      : estimate?.possibleQuantity || 0;
     const maxQuantity = estimate
       ? Math.min(remainingQuantity, estimate.possibleQuantity)
       : 0;
@@ -802,41 +807,12 @@ export default function PharmacyInventory() {
       request,
       production,
       recipe,
+      packageLabel,
       estimate,
+      possibleQuantity,
       maxQuantity,
-      remainingQuantity,
-      totalProducedQuantity,
+      verifiedIngredients: deliveryGroup?.ingredients || [],
       dueDate
-    };
-  });
-  const verifiedDeliverySummaryViews = verifiedIngredientDeliveryGroups.map((group) => {
-    const request = lowStockRequests.find((item) => item.id === group.id);
-    const production = request?.pharmacyProduction || {};
-    const recipeId = production.recipeId || request?.productionEstimate?.recipeId;
-    const recipe = medicineRecipes.find((item) => item.id === recipeId);
-    const estimate = recipe
-      ? calculateRecipeProductionEstimate(recipe, group.ingredients)
-      : null;
-    const expectedQuantity = Number(production.expectedQuantity ?? request?.quantity) || 0;
-    const totalProducedQuantity = Number(
-      production.totalProducedQuantity ?? production.producedQuantity
-    ) || 0;
-    const remainingQuantity = Math.max(0, expectedQuantity - totalProducedQuantity);
-    const medicineQuantity = production.status === 'completed'
-      ? totalProducedQuantity
-      : estimate
-        ? Math.min(
-          estimate.possibleQuantity,
-          expectedQuantity > 0 ? remainingQuantity : estimate.possibleQuantity
-        )
-        : null;
-    return {
-      group,
-      request,
-      recipe,
-      estimate,
-      medicineQuantity,
-      isCompleted: production.status === 'completed'
     };
   });
   const currentDate = new Date();
@@ -870,73 +846,16 @@ export default function PharmacyInventory() {
                 </span>
               )}
             </button>
-            <button
-              onClick={() => activeTab === 'medicines' ? handleOpenAddModal() : handleOpenIngredientModal()}
-              style={{ background: '#1a5a38', color: '#fff', border: 'none', padding: '10px 20px', borderRadius: '12px', fontWeight: 'bold', cursor: 'pointer', fontSize: '13px', display: 'flex', alignItems: 'center', gap: '8px' }}
-            >
-              {activeTab === 'medicines' ? '+ නව ඖෂධයක් එක් කරන්න' : '+ නව අමුද්‍රව්‍යයක් එක් කරන්න'}
-            </button>
+            {activeTab === 'ingredients' && (
+              <button
+                onClick={handleOpenIngredientModal}
+                style={{ background: '#1a5a38', color: '#fff', border: 'none', padding: '10px 20px', borderRadius: '12px', fontWeight: 'bold', cursor: 'pointer', fontSize: '13px', display: 'flex', alignItems: 'center', gap: '8px' }}
+              >
+                + නව අමුද්‍රව්‍යයක් එක් කරන්න
+              </button>
+            )}
           </div>
         </header>
-
-        {verifiedIngredientDeliveryGroups.length > 0 && (
-          <section style={{ margin: '18px 0', padding: '18px', border: '1px solid #cfe3d4', borderRadius: '12px', background: '#f5fbf6' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
-              <h2 style={{ margin: 0, color: '#1a5a38', fontSize: '18px' }}>
-                Admin තහවුරු කර Pharmacy වෙත එවූ අමුද්‍රව්‍ය
-              </h2>
-              <button
-                type="button"
-                onClick={() => {
-                  setActiveTab('ingredients');
-                  setSearchTerm('');
-                }}
-                style={{ padding: '8px 11px', border: '1px solid #cfe3d4', borderRadius: '6px', background: '#fff', color: '#1a5a38', cursor: 'pointer' }}
-              >
-                අමුද්‍රව්‍ය තොගය බලන්න
-              </button>
-            </div>
-            <div style={{ display: 'grid', gap: '10px' }}>
-              {verifiedDeliverySummaryViews.map(({
-                group,
-                request,
-                recipe,
-                estimate,
-                medicineQuantity,
-                isCompleted
-              }) => {
-                const medicineName =
-                  recipe?.medicineName ||
-                  request?.pharmacyProduction?.itemName ||
-                  request?.productionEstimate?.medicineName ||
-                  request?.itemName ||
-                  'ඖෂධ ඉල්ලීම';
-                return (
-                  <article key={group.id} style={{ padding: '12px', border: '1px solid #dce8df', borderRadius: '8px', background: '#fff' }}>
-                    <strong style={{ color: '#203b2a' }}>{medicineName}</strong>
-                    <small style={{ display: 'block', marginTop: '3px', color: '#64748b' }}>
-                      Suppliers: {group.supplierNames.sort((left, right) => left.localeCompare(right)).join(', ')} · අවසන් භාරදුන් දිනය: {group.deliveredDate || '—'} · පරිපාලක තහවුරු කළ දිනය: {formatInventoryDateTime(group.verifiedAt)}
-                    </small>
-                    <ul style={{ margin: '7px 0 0', paddingLeft: '20px', color: '#166534' }}>
-                      {group.ingredients.map((ingredient, index) => (
-                        <li key={`${ingredient.name}-${ingredient.unit}-${index}`}>
-                          {ingredient.name}: {ingredient.quantity} {ingredient.unit}
-                        </li>
-                      ))}
-                    </ul>
-                    <div style={{ marginTop: '9px', padding: '8px 10px', borderRadius: '6px', background: '#f0fdf4', color: '#166534', fontWeight: '600', fontSize: '13px' }}>
-                      {recipe
-                        ? `${isCompleted ? 'නිෂ්පාදනය කළ ඖෂධ ප්‍රමාණය' : 'මෙම අමුද්‍රව්‍ය වලින් නිෂ්පාදනය කළ හැකි ඖෂධ ප්‍රමාණය'}: ${medicineQuantity} ${recipe.packageType || ''}`
-                        : 'වට්ටෝරුව ලබාගත නොහැකි නිසා ඖෂධ ප්‍රමාණය ගණනය කළ නොහැක.'}
-                      {estimate?.limitingIngredient && !isCompleted &&
-                        ` · සීමාකාරී අමුද්‍රව්‍යය: ${estimate.limitingIngredient}`}
-                    </div>
-                  </article>
-                );
-              })}
-            </div>
-          </section>
-        )}
 
         {productionTaskViews.length > 0 && (
           <section style={{ margin: '18px 0', padding: '18px', border: '1px solid #cfe3d4', borderRadius: '12px', background: '#f5fbf6' }}>
@@ -948,10 +867,11 @@ export default function PharmacyInventory() {
                 request,
                 production,
                 recipe,
+                packageLabel,
                 estimate,
+                possibleQuantity,
                 maxQuantity,
-                remainingQuantity,
-                totalProducedQuantity,
+                verifiedIngredients,
                 dueDate
               }) => (
                 <article key={request.id} style={{ padding: '14px', border: '1px solid #dce8df', borderRadius: '9px', background: '#fff' }}>
@@ -959,17 +879,41 @@ export default function PharmacyInventory() {
                     <strong style={{ color: '#203b2a' }}>
                       {production.itemCode && `${production.itemCode} · `}
                       {production.itemName || request.itemName}
-                      {production.packageUnit && ` · ${BOTTLE_STOCK_UNITS.find((unit) => unit.key === production.packageUnit)?.label || production.packageUnit}`}
+                      {packageLabel && ` · ${packageLabel}`}
                     </strong>
+                    {estimate && (
+                      <span style={{ padding: '4px 9px', borderRadius: '14px', background: '#ecfdf5', color: '#166534', fontSize: '12px', fontWeight: '600' }}>
+                        {estimate.medicineName || production.itemName || request.itemName} නිෂ්පාදනය කළ හැකි ආසන්න ප්‍රමාණය: {possibleQuantity} {estimate.packageType || packageLabel}
+                      </span>
+                    )}
                     <span style={{ color: dueDate && dueDate.getTime() < Date.now() ? '#b91c1c' : '#64748b', fontSize: '12px' }}>
                       නිෂ්පාදන අවසන් කළ යුතු වේලාව (පැය 24): {dueDate && !Number.isNaN(dueDate.getTime())
                         ? dueDate.toLocaleString()
                         : 'වේලාව සකසා නැත'}
                     </span>
                   </div>
-                  <p style={{ margin: '7px 0', color: '#475569', fontSize: '13px' }}>
-                    ඉල්ලූ ප්‍රමාණය: {production.expectedQuantity} · දැනට නිෂ්පාදනය කළ: {totalProducedQuantity} · ඉතිරි ප්‍රමාණය: {remainingQuantity} · දැන් කළ හැකි උපරිමය: {maxQuantity}
-                  </p>
+                  {verifiedIngredients.length > 0 && (
+                    <div style={{ marginBottom: '8px', padding: '8px 10px', borderRadius: '6px', background: '#f0fdf4', color: '#166534', fontSize: '12px' }}>
+                      <strong>Admin තහවුරු කළ අමුද්‍රව්‍ය ප්‍රමාණ</strong>
+                      <ul style={{ margin: '4px 0 0', paddingLeft: '18px' }}>
+                        {verifiedIngredients.map((ingredient, index) => (
+                          <li key={`${ingredient.name}-${index}`}>
+                            {ingredient.name}: {ingredient.quantity} {ingredient.unit || ''}
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+                  {productionErrors[request.id] && (
+                    <p role="alert" style={{ margin: '0 0 8px', color: '#b91c1c', fontSize: '13px' }}>
+                      {productionErrors[request.id]}
+                    </p>
+                  )}
+                  {estimate && possibleQuantity > estimate.possibleQuantity && (
+                    <small style={{ display: 'block', marginBottom: '8px', color: '#b45309' }}>
+                      දැනට ඇති අමුද්‍රව්‍ය ප්‍රමාණයෙන් නිෂ්පාදනය කළ හැකි උපරිමය: {estimate.possibleQuantity} {estimate.packageType || packageLabel}
+                    </small>
+                  )}
                   {estimate?.limitingIngredient && (
                     <small style={{ display: 'block', marginBottom: '8px', color: '#64748b' }}>
                       සීමාකාරී අමුද්‍රව්‍යය: {estimate.limitingIngredient}
@@ -985,7 +929,7 @@ export default function PharmacyInventory() {
                     </p>
                   ) : (
                     <form
-                      onSubmit={(event) => handleCompleteProduction(event, request)}
+                      onSubmit={(event) => handleCompleteProduction(event, request, maxQuantity)}
                       style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '10px', alignItems: 'end', marginTop: '10px' }}
                     >
                       <label style={{ fontSize: '12px', fontWeight: '600', color: '#334155' }}>

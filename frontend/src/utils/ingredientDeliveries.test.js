@@ -1,4 +1,8 @@
-import { groupVerifiedIngredientDeliveries } from './ingredientDeliveries';
+import {
+  getRemainingVerifiedDeliveryIngredients,
+  groupVerifiedIngredientDeliveries
+} from './ingredientDeliveries';
+import { calculateRecipeProductionEstimate, DEFAULT_MEDICINE_RECIPES } from './medicineRecipes';
 
 describe('verified ingredient delivery groups', () => {
   test('combines quantities from suppliers for the same medicine request', () => {
@@ -58,5 +62,24 @@ describe('verified ingredient delivery groups', () => {
 
     expect(groups.map(({ id, ingredients }) => [id, ingredients[0].quantity]))
       .toEqual([['request-one', 20], ['request-two', 30]]);
+  });
+
+  test('limits production to this request deliveries and subtracts already-produced ingredients', () => {
+    const recipe = DEFAULT_MEDICINE_RECIPES.find((item) => item.id === 'med-2-pill');
+    const deliveryGroup = {
+      ingredients: recipe.ingredients.map((ingredient) => ({
+        ...ingredient,
+        quantity: ingredient.quantity * 14
+      }))
+    };
+
+    expect(calculateRecipeProductionEstimate(
+      recipe,
+      getRemainingVerifiedDeliveryIngredients(deliveryGroup, recipe, 0)
+    ).possibleQuantity).toBe(14);
+    expect(calculateRecipeProductionEstimate(
+      recipe,
+      getRemainingVerifiedDeliveryIngredients(deliveryGroup, recipe, 5)
+    ).possibleQuantity).toBe(9);
   });
 });

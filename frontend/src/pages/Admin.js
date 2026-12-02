@@ -563,7 +563,8 @@ export default function Admin() {
               itemName: parentData.itemName || parentData.productionEstimate?.medicineName || '',
               itemCode: parentData.itemCode || '',
               packageUnit: parentData.packageUnit || null,
-              expectedQuantity: Number(parentData.quantity) || 0,
+              expectedQuantity: Number(parentData.productionEstimate?.possibleQuantity) ||
+                Number(parentData.quantity) || 0,
               recipeId: parentData.productionEstimate?.recipeId || currentProduction.recipeId || null,
               deliveryRequestIds,
               dueAt: currentProduction.dueAt || Timestamp.fromDate(new Date(Date.now() + 24 * 60 * 60 * 1000)),
@@ -1080,7 +1081,7 @@ export default function Admin() {
 
                         return (
                           <React.Fragment key={request.id}>
-                            <tr>
+                            <tr className={requestSupplierResponses.length > 0 ? 'supplier-response-received' : ''}>
                               <td>{formatIngredientDetails(getRequestIngredientDetails(request)) || '—'}</td>
                               <td>{request.currentStock ?? '—'} {request.unit || ''}</td>
                               <td>

@@ -327,6 +327,14 @@
   font-weight: 600 !important;
 }
 
+.admin-page-scope .admin-users-table-custom tr.supplier-response-received > td {
+  background-color: #ecfdf5;
+}
+
+.admin-page-scope .admin-users-table-custom tr.supplier-response-received > td:first-child {
+  border-left: 4px solid #22c55e;
+}
+
 .admin-page-scope .role-badge-custom {
   font-family: 'Inter', sans-serif;
   padding: 4px 10px;

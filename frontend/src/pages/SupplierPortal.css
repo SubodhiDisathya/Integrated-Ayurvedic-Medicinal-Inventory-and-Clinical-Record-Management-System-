@@ -17,10 +17,13 @@
 }
 
 .supplier-sidebar {
-  position: relative;
+  position: sticky;
+  top: 0;
   display: flex;
   flex: 0 0 270px;
   flex-direction: column;
+  align-self: flex-start;
+  height: 100vh;
   min-height: 100vh;
   overflow: hidden;
   padding: 22px 16px;
@@ -357,11 +360,11 @@
 }
 
 .supplier-request-table {
-  width: 100%;
-  min-width: 840px;
+  width: max-content;
+  min-width: 760px;
   table-layout: fixed;
   border-collapse: collapse;
-  font-size: 12px;
+  font-size: 13px;
   line-height: 1.6;
 }
 
@@ -378,11 +381,16 @@
 .supplier-request-table th:last-child { border-radius: 0 8px 8px 0; }
 
 .supplier-request-table td {
-  padding: 13px 10px;
+  padding: 10px;
   border-bottom: 1px solid #edf0ec;
   color: #3c463f;
-  vertical-align: middle;
+  vertical-align: top;
   overflow-wrap: anywhere;
+}
+
+.supplier-request-table td small {
+  font-size: 12px;
+  line-height: 1.5;
 }
 
 .supplier-status {
@@ -396,6 +404,10 @@
 .supplier-status.pending { background: #fff1d2; color: #aa710e; }
 .supplier-status.approved { background: #e0f2fe; color: #1672a1; }
 .supplier-status.completed { background: #e5f4e4; color: #28743a; }
+
+.supplier-response-details-content {
+  margin-top: 7px;
+}
 
 .supplier-empty-cell {
   height: 110px;
@@ -526,6 +538,6 @@
   .supplier-stat-card > div strong { font-size: 19px; }
   .supplier-panel { padding: 12px; }
   .supplier-panel-heading h2 { font-size: 12px; }
-  .supplier-request-table { min-width: 840px; }
+  .supplier-request-table { min-width: 760px; }
   .supplier-side-panels { grid-template-columns: 1fr; }
 }

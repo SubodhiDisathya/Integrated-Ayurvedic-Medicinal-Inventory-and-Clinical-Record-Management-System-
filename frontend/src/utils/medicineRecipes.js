@@ -94,7 +94,7 @@ export const DEFAULT_MEDICINE_RECIPES = [
     displayOrder: 6,
     medicineCode: 'MED-2',
     medicineName: 'බුද්ධරාජ කල්ක(ගුලි)',
-    packageType: 'ගුලි (1 ගුලිය)',
+    packageType: 'ගුලි',
     stockPackageUnit: null,
     outputQuantity: '1.00',
     ingredients: [
@@ -318,7 +318,7 @@ export const calculateRecipeProductionEstimate = (recipe, availableIngredients =
   );
 
   return {
-    possibleQuantity: Math.floor(limitingIngredient.possibleQuantity + Number.EPSILON),
+    possibleQuantity: Math.floor(limitingIngredient.possibleQuantity + 1e-9),
     limitingIngredient: limitingIngredient.name,
     ingredientYields
   };

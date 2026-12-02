@@ -97,22 +97,55 @@ export default function SupplierPortal() {
 
     const unsubscribeAuth = onAuthStateChanged(auth, (user) => {
       if (!user) {
+        unsubscribeSupplier?.();
+        unsubscribeSupplier = undefined;
+        unsubscribeRequests?.();
+        unsubscribeRequests = undefined;
+        setSupplier(null);
+        setRequests([]);
         navigate('/login', { replace: true });
         return;
       }
 
       unsubscribeSupplier?.();
+      unsubscribeSupplier = undefined;
       unsubscribeRequests?.();
+      unsubscribeRequests = undefined;
+      setSupplier(null);
+      setRequests([]);
       setError('');
 
       unsubscribeSupplier = onSnapshot(
         doc(db, 'users', user.uid),
         (snapshot) => {
+          if (!snapshot.exists() || snapshot.data().role !== 'supplier') {
+            unsubscribeRequests?.();
+            unsubscribeRequests = undefined;
+            setSupplier(null);
+            setRequests([]);
+            navigate('/login', { replace: true });
+            return;
+          }
           setSupplier({
             uid: user.uid,
             email: user.email || '',
-            ...(snapshot.exists() ? snapshot.data() : {})
+            ...snapshot.data()
           });
+          if (!unsubscribeRequests) {
+            unsubscribeRequests = onSnapshot(
+              query(collection(db, 'supplier_requests'), where('supplierId', '==', user.uid)),
+              (requestSnapshot) => {
+                setRequests(requestSnapshot.docs.map((requestDoc) => ({
+                  id: requestDoc.id,
+                  ...requestDoc.data()
+                })));
+              },
+              (snapshotError) => {
+                console.error('Error fetching supplier requests:', snapshotError);
+                setError('ඇණවුම් තොරතුරු ලබාගත නොහැක.');
+              }
+            );
+          }
         },
         (snapshotError) => {
           console.error('Error fetching supplier profile:', snapshotError);
@@ -120,19 +153,6 @@ export default function SupplierPortal() {
         }
       );
 
-      unsubscribeRequests = onSnapshot(
-        query(collection(db, 'supplier_requests'), where('supplierId', '==', user.uid)),
-        (snapshot) => {
-          setRequests(snapshot.docs.map((requestDoc) => ({
-            id: requestDoc.id,
-            ...requestDoc.data()
-          })));
-        },
-        (snapshotError) => {
-          console.error('Error fetching supplier requests:', snapshotError);
-          setError('ඇණවුම් තොරතුරු ලබාගත නොහැක.');
-        }
-      );
     });
 
     return () => {
@@ -402,11 +422,11 @@ export default function SupplierPortal() {
               <div className="supplier-table-wrap">
                 <table className="supplier-request-table">
                   <colgroup>
-                    <col style={{ width: '125px' }} />
-                    <col style={{ width: '330px' }} />
-                    {showQuantityColumn && <col style={{ width: '130px' }} />}
-                    <col style={{ width: '140px' }} />
-                    <col style={{ width: '210px' }} />
+                    <col style={{ width: showQuantityColumn ? '160px' : '170px' }} />
+                    <col style={{ width: showQuantityColumn ? '160px' : '170px' }} />
+                    {showQuantityColumn && <col style={{ width: '160px' }} />}
+                    <col style={{ width: showQuantityColumn ? '160px' : '170px' }} />
+                    <col style={{ width: '320px' }} />
                   </colgroup>
                   <thead>
                     <tr>
@@ -453,26 +473,53 @@ export default function SupplierPortal() {
                             <td>
                               <span className={`supplier-status ${status.className}`}>{status.label}</span>
                               {supplierResponse ? (
-                                <>
-                                  <small style={{ display: 'block', marginTop: '5px', color: '#28743a' }}>
-                                    ඔබ දන්වා ඇති සැපයිය හැකි ප්‍රමාණ:
-                                  </small>
-                                  <ul style={{ margin: '4px 0 0', paddingLeft: '16px', color: '#28743a' }}>
-                                    {(supplierResponse.ingredients || []).map((ingredient, index) => (
-                                      <li key={`${ingredient.name}-${index}`}>
-                                        {ingredient.name}: {ingredient.quantity} {ingredient.unit || ''}
-                                      </li>
-                                    ))}
-                                  </ul>
-                                  <small style={{ display: 'block', marginTop: '5px', color: '#28743a' }}>
-                                    සැපයිය හැකි දිනය: {formatDate(supplierResponse.proposedDeliveryDate)}
-                                  </small>
-                                  {supplierResponse.note && (
-                                    <small style={{ display: 'block', marginTop: '4px', color: '#64748b' }}>
-                                      සටහන: {supplierResponse.note}
+                                <div className="supplier-response-details-content">
+                                    <small style={{ display: 'block', color: '#28743a' }}>
+                                      ඔබ දන්වා ඇති සැපයිය හැකි ප්‍රමාණ:
                                     </small>
-                                  )}
-                                </>
+                                    <ul style={{ margin: '4px 0 0', paddingLeft: '16px', color: '#28743a' }}>
+                                      {(supplierResponse.ingredients || []).map((ingredient, index) => (
+                                        <li key={`${ingredient.name}-${index}`}>
+                                          {ingredient.name}: {ingredient.quantity} {ingredient.unit || ''}
+                                        </li>
+                                      ))}
+                                    </ul>
+                                    {supplierResponse.note && (
+                                      <small style={{ display: 'block', marginTop: '4px', color: '#64748b' }}>
+                                        සටහන: {supplierResponse.note}
+                                      </small>
+                                    )}
+                                    {request.deliveryVerification ? (
+                                      <div style={{ marginTop: '7px', color: '#166534', fontSize: '12px' }}>
+                                        <strong>Admin භාරගත් ප්‍රමාණ තහවුරු කර ඇත · {formatDate(request.deliveryVerification.verifiedAt)}</strong>
+                                        <ul style={{ margin: '4px 0 0', paddingLeft: '18px' }}>
+                                          {request.deliveryVerification.ingredients?.map((ingredient, index) => (
+                                            <li key={`${ingredient.name}-${index}`}>
+                                              {ingredient.name}: {ingredient.quantity} {ingredient.unit || ''}
+                                            </li>
+                                          ))}
+                                        </ul>
+                                      </div>
+                                    ) : (
+                                      <>
+                                        {request.deliveryReport && (
+                                          <small style={{ display: 'block', marginTop: '7px', color: '#9a3412' }}>
+                                            භාරදුන් විස්තර Admin පරීක්ෂා කරමින් සිටී · {formatDate(request.deliveryReport.deliveredDate)}
+                                          </small>
+                                        )}
+                                        <button
+                                          type="button"
+                                          onClick={() => openDeliveryReport(request)}
+                                          disabled={savingDeliveryId === request.id}
+                                          style={{ display: 'block', marginTop: '6px', border: 0, background: 'transparent', color: '#075b3b', cursor: 'pointer', padding: 0 }}
+                                        >
+                                          {request.deliveryReport
+                                            ? 'භාරදුන් විස්තර වෙනස් කරන්න'
+                                            : 'අමුද්‍රව්‍ය භාරදුන් බව Adminට දැනුම්දෙන්න'}
+                                        </button>
+                                      </>
+                                    )}
+                                </div>
                               ) : (
                                 <button
                                   type="button"
@@ -481,40 +528,6 @@ export default function SupplierPortal() {
                                 >
                                   සැපයිය හැකි ප්‍රමාණය දන්වන්න
                                 </button>
-                              )}
-                              {supplierResponse && (
-                                <>
-                                  {request.deliveryVerification ? (
-                                    <div style={{ marginTop: '7px', color: '#166534', fontSize: '12px' }}>
-                                      <strong>Admin භාරගත් ප්‍රමාණ තහවුරු කර ඇත · {formatDate(request.deliveryVerification.verifiedAt)}</strong>
-                                      <ul style={{ margin: '4px 0 0', paddingLeft: '18px' }}>
-                                        {request.deliveryVerification.ingredients?.map((ingredient, index) => (
-                                          <li key={`${ingredient.name}-${index}`}>
-                                            {ingredient.name}: {ingredient.quantity} {ingredient.unit || ''}
-                                          </li>
-                                        ))}
-                                      </ul>
-                                    </div>
-                                  ) : (
-                                    <>
-                                      {request.deliveryReport && (
-                                        <small style={{ display: 'block', marginTop: '7px', color: '#9a3412' }}>
-                                          භාරදුන් විස්තර Admin පරීක්ෂා කරමින් සිටී · {formatDate(request.deliveryReport.deliveredDate)}
-                                        </small>
-                                      )}
-                                      <button
-                                        type="button"
-                                        onClick={() => openDeliveryReport(request)}
-                                        disabled={savingDeliveryId === request.id}
-                                        style={{ display: 'block', marginTop: '6px', border: 0, background: 'transparent', color: '#075b3b', cursor: 'pointer', padding: 0 }}
-                                      >
-                                        {request.deliveryReport
-                                          ? 'භාරදුන් විස්තර වෙනස් කරන්න'
-                                          : 'අමුද්‍රව්‍ය භාරදුන් බව Adminට දැනුම්දෙන්න'}
-                                      </button>
-                                    </>
-                                  )}
-                                </>
                               )}
                             </td>
                           </tr>
