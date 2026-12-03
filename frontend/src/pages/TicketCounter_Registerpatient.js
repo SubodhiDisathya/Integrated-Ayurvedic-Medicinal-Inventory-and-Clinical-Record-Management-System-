@@ -306,7 +306,7 @@ export default function RegisterPatient() {
                 <i className="bi bi-check-lg"></i>{' '}
                 {loading
                   ? 'පරීක්ෂා කරමින්...'
-                  : 'රෝගියා සුරකින්න සහ වෛද්‍යවරයා වෙත යවන්න'}
+                  : 'රෝගියා ලියාපදිංචි කර වෛද්‍යවරයා වෙත යොමු කරන්න'}
               </button>
 
               <button
@@ -315,7 +315,7 @@ export default function RegisterPatient() {
                 onClick={() => handleClear(true)}
                 disabled={loading}
               >
-                <i className="bi bi-x-circle"></i> අස් කරන්න
+                <i className="bi bi-x-circle"></i> ඉවත් කරන්න
               </button>
             </div>
           </form>

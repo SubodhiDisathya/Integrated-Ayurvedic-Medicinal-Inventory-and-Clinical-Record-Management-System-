@@ -116,7 +116,7 @@ export default function Register() {
             <div className="feature-item">
               <div className="feature-circle-css-icon">🌱</div>
               <div>
-                <h4>ස්වභාවික සහ ආරක්ෂිතයි</h4>
+                <h4>ස්වභාවිකයි සහ ආරක්ෂිතයි</h4>
                 <p>100% ස්වභාවික ආයුර්වේද අමුද්‍රව්‍ය</p>
               </div>
             </div>
@@ -125,7 +125,7 @@ export default function Register() {
               <div className="feature-circle-css-icon">🌿</div>
               <div>
                 <h4>පූර්ණ සුවතාවය</h4>
-                <p>ඔබේ කය, මනස සහ ආත්මයේ සමතුලිතතාවය</p>
+                <p>කය මනස සමතුලිතතාවය</p>
               </div>
             </div>
 

@@ -141,7 +141,7 @@ export default function TicketCounter() {
           <div style={{ position: 'relative', width: '100%', height: '260px', borderRadius: '16px', overflow: 'hidden', marginBottom: '25px', boxShadow: '0 4px 15px rgba(0,0,0,0.08)' }}>
             <img src={bannerHero} alt="Banner" style={{ width: '100%', height: '100%', objectFit: 'cover', objectPosition: '50% 25%', display: 'block' }} />
             <div style={{ position: 'absolute', top: 0, left: 0, width: '65%', height: '100%', background: 'linear-gradient(90deg, rgba(255,255,255,0.96) 0%, rgba(255,255,255,0.82) 70%, rgba(255,255,255,0) 100%)', display: 'flex', flexDirection: 'column', justifyContent: 'center', paddingLeft: '35px' }}>
-              <h1 style={{ fontSize: '2rem', fontWeight: '800', color: '#0f3d27', margin: '0 0 6px 0' }}>ප්‍රවේශපත්‍ර කවුන්ටරය</h1>
+              <h1 style={{ fontSize: '2rem', fontWeight: '800', color: '#0f3d27', margin: '0 0 6px 0' }}>ප්‍රවේශපත්‍ර පුවරුව</h1>
               <p style={{ fontSize: '1rem', fontWeight: '600', color: '#c78a3d', margin: '0 0 4px 0' }}>සුවය සුරකිමු, ජීවිතය සවිමත් කරමු</p>
               <p style={{ fontSize: '0.9rem', fontWeight: '500', color: '#35452f', margin: 0 }}>ආයුර්වේද සුවය ඔබේ ළඟට</p>
             </div>
@@ -196,7 +196,7 @@ export default function TicketCounter() {
                   <span style={{ fontWeight: '800', color: '#0f3d27' }}>{stats.notYetVisited}</span>
                 </li>
                 <li style={{ display: 'flex', justifyContent: 'space-between', padding: '12px 16px', background: '#e5eedb', borderRadius: '8px', border: '1px dashed #e4ddc9', color: '#1c2a1d' }}>
-                  <span><i className="bi bi-arrow-right-circle"></i> වෛද්‍යවරයාට යවා ඇත</span>
+                  <span><i className="bi bi-arrow-right-circle"></i> වෛද්‍යවරයා වෙත යොමු කර ඇත</span>
                   <span style={{ fontWeight: '800', color: '#0f3d27' }}>{stats.sentToDoctor}</span>
                 </li>
               </ul>
@@ -205,14 +205,14 @@ export default function TicketCounter() {
 
           <section style={{ marginTop: '24px', background: '#fffdf9', borderRadius: '12px', padding: '24px', border: '1px solid #e4ddc9' }}>
             <h3 style={{ fontSize: '1.05rem', fontWeight: '700', color: '#0f3d27', margin: '0 0 20px 0' }}>
-              <span style={{ color: '#c78a3d', fontWeight: '900' }}>|</span> අද නැවත පැමිණිය යුතු රෝගීන්
+              <span style={{ color: '#c78a3d', fontWeight: '900' }}>|</span> අද දින නැවත පැමිණිය යුතු රෝගීන්
             </h3>
             {scheduledVisitsLoading ? (
               <p>දින ලබාගනිමින්...</p>
             ) : scheduledVisitsError ? (
               <p role="alert" style={{ color: '#b91c1c' }}>{scheduledVisitsError}</p>
             ) : doctorScheduledVisits.length === 0 ? (
-              <p>අද නැවත පැමිණීමට නියමිත රෝගීන් නැත.</p>
+              <p>අද දින නැවත පැමිණීමට නියමිත රෝගීන් කිසිවෙකු නොමැත.</p>
             ) : (
               <div style={{ display: 'grid', gap: '10px' }}>
                 {doctorScheduledVisits.map((visit) => (

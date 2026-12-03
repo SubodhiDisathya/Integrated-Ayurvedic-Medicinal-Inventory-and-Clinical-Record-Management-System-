@@ -64,6 +64,24 @@ describe('verified ingredient delivery groups', () => {
       .toEqual([['request-one', 20], ['request-two', 30]]);
   });
 
+  test('estimates half-bottle production from corrected Admin-verified supplier quantities', () => {
+    const recipe = DEFAULT_MEDICINE_RECIPES.find((item) => item.id === 'med-1-half-bottle');
+    const [deliveryGroup] = groupVerifiedIngredientDeliveries([{
+      id: 'delivery-mnp',
+      lowStockRequestId: 'medicine-request',
+      deliveryVerification: {
+        ingredients: [
+          { name: 'වැල්මී මුල්', quantity: 1000, unit: 'g' },
+          { name: 'වදකහ', quantity: 800, unit: 'g' },
+          { name: 'ඉඟුරු', quantity: 189, unit: 'g' },
+          { name: 'තිප්පිලි', quantity: 500, unit: 'g' }
+        ]
+      }
+    }]);
+
+    expect(calculateRecipeProductionEstimate(recipe, deliveryGroup.ingredients).possibleQuantity).toBe(18);
+  });
+
   test('limits production to this request deliveries and subtracts already-produced ingredients', () => {
     const recipe = DEFAULT_MEDICINE_RECIPES.find((item) => item.id === 'med-2-pill');
     const deliveryGroup = {

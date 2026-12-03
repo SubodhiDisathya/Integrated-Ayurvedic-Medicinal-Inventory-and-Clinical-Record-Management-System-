@@ -30,6 +30,7 @@ import {
   convertIngredientQuantity
 } from '../../utils/medicineRecipes';
 import {
+  getRemainingVerifiedDeliveryIngredients,
   groupVerifiedIngredientDeliveries
 } from '../../utils/ingredientDeliveries';
 
@@ -375,7 +376,6 @@ export default function PharmacyInventory() {
       if (isEditing) {
         const medRef = doc(db, 'inventory', currentId);
         await updateDoc(medRef, payload);
-        alert('ඖෂධ තොරතුරු සාර්ථකව යාවත්කාලීන කරන ලදී!');
       } else {
         const existingMedicine = inventory.find((item) =>
           item.name?.trim() === medName.trim()
@@ -383,7 +383,6 @@ export default function PharmacyInventory() {
         if (existingMedicine) {
           const medRef = doc(db, 'inventory', existingMedicine.id);
           await updateDoc(medRef, payload);
-          alert('ඖෂධ තොගය සාර්ථකව යාවත්කාලීන කරන ලදී!');
         } else {
         payload.createdAt = serverTimestamp();
         const medicineRef = doc(collection(db, 'inventory'));
@@ -482,6 +481,8 @@ export default function PharmacyInventory() {
   const handleCompleteProduction = async (event, productionRequest, maxAllowedQuantity) => {
     event.preventDefault();
     setProductionErrors((current) => ({ ...current, [productionRequest.id]: '' }));
+    const verifiedDeliveryGroup = groupVerifiedIngredientDeliveries(verifiedIngredientDeliveries)
+      .find((group) => group.id === productionRequest.id);
     const formData = new FormData(event.currentTarget);
     const production = productionRequest.pharmacyProduction || {};
     const producedQuantity = Number(formData.get('producedQuantity'));
@@ -560,18 +561,14 @@ export default function PharmacyInventory() {
           throw new Error('මෙම නිෂ්පාදන ඉල්ලීම දැනටමත් සම්පූර්ණ කර හෝ වෙනස් කර ඇත.');
         }
         const recipe = { id: recipeSnapshot.id, ...recipeSnapshot.data() };
-        const expectedQuantity =
-          Number(requestData.productionEstimate?.possibleQuantity) ||
-          Number(currentProduction.expectedQuantity) ||
-          Number(requestData.quantity) ||
-          0;
         const totalProducedBefore = Number(
           currentProduction.totalProducedQuantity ?? currentProduction.producedQuantity
         ) || 0;
-        const remainingQuantity = expectedQuantity - totalProducedBefore;
-        if (!Number.isFinite(expectedQuantity) || remainingQuantity <= 0 || producedQuantity > remainingQuantity) {
-          throw new Error('නිෂ්පාදන ප්‍රමාණය ඉල්ලූ ප්‍රමාණයට වඩා වැඩි විය නොහැක.');
-        }
+        const requestEstimateQuantity = Number(requestData.productionEstimate?.possibleQuantity);
+        const configuredExpectedQuantity = requestData.productionEstimate &&
+          Number.isFinite(requestEstimateQuantity)
+          ? requestEstimateQuantity
+          : Number(currentProduction.expectedQuantity) || Number(requestData.quantity) || 0;
 
         const ingredientEntries = ingredientSnapshots.map((snapshot, index) => {
           if (!snapshot.exists()) return null;
@@ -586,9 +583,28 @@ export default function PharmacyInventory() {
           };
         }).filter(Boolean);
 
-        const productionEstimate = calculateRecipeProductionEstimate(recipe, ingredientEntries);
-        if (!productionEstimate || producedQuantity > productionEstimate.possibleQuantity) {
+        const stockEstimate = calculateRecipeProductionEstimate(recipe, ingredientEntries);
+        if (!stockEstimate || producedQuantity > stockEstimate.possibleQuantity) {
           throw new Error('දැනට ඇති අමුද්‍රව්‍ය ප්‍රමාණයෙන් මෙම නිෂ්පාදනය කළ නොහැක.');
+        }
+        const remainingVerifiedIngredients = getRemainingVerifiedDeliveryIngredients(
+          verifiedDeliveryGroup,
+          recipe,
+          totalProducedBefore
+        );
+        const verifiedEstimate = verifiedDeliveryGroup
+          ? calculateRecipeProductionEstimate(recipe, remainingVerifiedIngredients)
+          : stockEstimate;
+        const expectedQuantity = Math.max(
+          totalProducedBefore,
+          Math.min(
+            configuredExpectedQuantity || totalProducedBefore + verifiedEstimate.possibleQuantity,
+            totalProducedBefore + verifiedEstimate.possibleQuantity
+          )
+        );
+        const remainingQuantity = expectedQuantity - totalProducedBefore;
+        if (remainingQuantity <= 0 || producedQuantity > remainingQuantity) {
+          throw new Error('නිෂ්පාදන ප්‍රමාණය ඉල්ලූ ප්‍රමාණයට වඩා වැඩි විය නොහැක.');
         }
 
         for (const recipeIngredient of recipe.ingredients || []) {
@@ -650,6 +666,23 @@ export default function PharmacyInventory() {
         const productionComplete = totalProducedQuantity >= expectedQuantity;
         transaction.update(requestRef, {
           status: productionComplete ? 'production_completed' : 'awaiting_pharmacy_production',
+          ...(requestData.productionEstimate
+            ? {
+                productionEstimate: {
+                  ...requestData.productionEstimate,
+                  ...(verifiedDeliveryGroup
+                    ? {
+                        ingredientAmounts: verifiedDeliveryGroup.ingredients.map(({ name, quantity, unit }) => ({
+                          name,
+                          quantity,
+                          unit
+                        }))
+                      }
+                    : {}),
+                  possibleQuantity: expectedQuantity
+                }
+              }
+            : {}),
           pharmacyProduction: {
             ...currentProduction,
             expectedQuantity,
@@ -771,22 +804,34 @@ export default function PharmacyInventory() {
       (unit) => unit.key === production.packageUnit
     )?.label || recipe?.packageType || '';
     const deliveryGroup = verifiedIngredientDeliveryGroups.find((group) => group.id === request.id);
-    const expectedQuantity =
-      Number(request.productionEstimate?.possibleQuantity) ||
-      Number(production.expectedQuantity) ||
-      Number(request.quantity) ||
-      0;
     const totalProducedQuantity = Number(
       production.totalProducedQuantity ?? production.producedQuantity
     ) || 0;
-    const remainingQuantity = Math.max(0, expectedQuantity - totalProducedQuantity);
+    const configuredExpectedQuantity =
+      Number(production.expectedQuantity) ||
+      Number(request.productionEstimate?.possibleQuantity) ||
+      Number(request.quantity) ||
+      0;
+    const remainingVerifiedIngredients = getRemainingVerifiedDeliveryIngredients(
+      deliveryGroup,
+      recipe,
+      totalProducedQuantity
+    );
     const estimate = recipe
-      ? calculateRecipeProductionEstimate(recipe, ingredientsInventory)
+      ? calculateRecipeProductionEstimate(
+          recipe,
+          deliveryGroup ? remainingVerifiedIngredients : ingredientsInventory
+        )
       : null;
-    const adminEstimatedQuantity = Number(request.productionEstimate?.possibleQuantity);
-    const possibleQuantity = Number.isFinite(adminEstimatedQuantity) && adminEstimatedQuantity > 0
-      ? adminEstimatedQuantity
-      : estimate?.possibleQuantity || 0;
+    const possibleQuantity = estimate?.possibleQuantity || 0;
+    const expectedQuantity = Math.max(
+      totalProducedQuantity,
+      Math.min(
+        configuredExpectedQuantity || totalProducedQuantity + possibleQuantity,
+        totalProducedQuantity + possibleQuantity
+      )
+    );
+    const remainingQuantity = Math.max(0, expectedQuantity - totalProducedQuantity);
     const maxQuantity = estimate
       ? Math.min(remainingQuantity, estimate.possibleQuantity)
       : 0;

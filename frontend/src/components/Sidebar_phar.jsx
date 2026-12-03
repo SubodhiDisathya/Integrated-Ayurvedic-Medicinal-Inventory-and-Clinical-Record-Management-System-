@@ -59,7 +59,7 @@ export default function Sidebar_phar() {
           <img src={logoTop} alt="Ayurveda Logo" className="phar-brand-logo" />
         </div>
         <h2 className="phar-brand-title">ජාතික ආයුර්වේද</h2>
-        <p className="phar-brand-subtitle">ඖෂධ තොග හා රෝගීන් සත්කාරක කළමනාකරණය</p>
+        <p className="phar-brand-subtitle">ඖෂධ තොග හා රෝගී සත්කාරක කළමනාකරණය</p>
         <span className="phar-brand-tag">MANAGEMENT SYSTEM</span>
       </div>
 

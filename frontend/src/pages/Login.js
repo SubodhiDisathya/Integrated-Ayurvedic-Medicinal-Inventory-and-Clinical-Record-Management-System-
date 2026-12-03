@@ -94,42 +94,42 @@ export default function Login() {
             <h1 className="ayur-left-main-title">
               ජාතික ආයුර්වේද <br />
               ඖෂධ තොග හා <br />
-              රෝගී සත්කාර කළමනාකරණ 
+              රෝගී සත්කාර කළමනාකරණය
             </h1>
           </div>
 
           {/* Features Section */}
-          <div className="ayur-left-features-shifted">
-            <div className="feature-item">
-              <div className="feature-circle-css-icon">🌱</div>
-              <div>
-                <h4>ස්වභාවික සහ ආරක්ෂිතයි</h4>
-                <p>100% ස්වභාවික ආයුර්වේද අමුද්‍රව්‍ය</p>
+          <div className="ayur-features-with-image">
+            <div className="ayur-left-features-shifted">
+              <div className="feature-item">
+                <div className="feature-circle-css-icon">🌱</div>
+                <div>
+                  <h4>ස්වභාවිකයි සහ ආරක්ෂිතයි</h4>
+                  <p>100% ස්වභාවික ආයුර්වේද අමුද්‍රව්‍ය</p>
+                </div>
               </div>
-            </div>
 
-            <div className="feature-item">
-              <div className="feature-circle-css-icon">🌿</div>
-              <div>
-                <h4>පූර්ණ සුවතාවය</h4>
-                <p>ඔබේ කය, මනස සහ ආත්මයේ සමතුලිතතාවය</p>
+              <div className="feature-item">
+                <div className="feature-circle-css-icon">🌿</div>
+                <div>
+                  <h4>පූර්ණ සුවතාවය</h4>
+                  <p>කය මනස සමතුලිතතාවය</p>
+                </div>
               </div>
-            </div>
 
-            <div className="feature-item">
-              <div className="feature-circle-css-icon">📜</div>
-              <div>
-                <h4>දේශීය හෙළ වෙදකම</h4>
-                <p>පරපුරෙන් පරපුරට රැකගත් සැබෑ ආයුර්වේද රහස්</p>
+              <div className="feature-item">
+                <div className="feature-circle-css-icon">📜</div>
+                <div>
+                  <h4>දේශීය හෙළ වෙදකම</h4>
+                  <p>පරපුරෙන් පරපුරට රැකගත් සැබෑ ආයුර්වේද රහස්</p>
+                </div>
               </div>
             </div>
+            <img src={ayurvedaImg} alt="Ayurvedic Treatment" className="ayur-mortar-img" />
           </div>
 
           {/* Footer Area */}
           <div className="ayur-left-footer-zone">
-            <div className="ayur-image-lifted-right">
-              <img src={ayurvedaImg} alt="Ayurvedic Treatment" className="ayur-mortar-img" />
-            </div>
             <p className="ayur-final-sentence">“ස්වභාවික සුවය තුළින් සෞඛ්‍ය සම්පන්න අනාගතයක්”</p>
           </div>
 
@@ -142,8 +142,8 @@ export default function Login() {
         {/* ================= RIGHT SIDE: LOGIN FORM ONLY ================= */}
         <div className="ayur-card-right-white-box">
           <div className="ayur-box-header">
-            <h2>පද්ධතියට <span>ඇතුළු වන්න</span></h2>
-            <p>කරුණාකර ඔබේ භූමිකාව සහ අක්තපත්‍ර ඇතුළත් කරන්න</p>
+            <h2> <span>පිවිසෙන්න</span></h2>
+            
           </div>
 
           <form className="ayur-white-form Login-form-spacing" onSubmit={handleLogin}>
@@ -158,7 +158,7 @@ export default function Login() {
                   <option value="" disabled>ඔබේ භූමිකාව තෝරන්න / Choose Your Role...</option>
                   <option value="ticket_counter">ප්‍රවේශපත්‍ර කවුන්ටරය / Ticket Counter</option>
                   <option value="doctor">වෛද්‍යවරයා / Doctor</option>
-                  <option value="staff">ෆාමසිකරු / කාර්ය මණ්ඩලය / Pharmacy Staff</option>
+                
                   <option value="pharmacist">ෆාමසිකරු / Pharmacist</option>
                   <option value="supplier">බාහිර සැපයුම්කරු / External Supplier</option>
                   <option value="admin">පරිපාලක / Admin</option>
@@ -183,7 +183,7 @@ export default function Login() {
             </div>
 
             <button type="submit" className="ayur-gradient-submit-btn" style={{ marginTop: '20px' }} disabled={loading}>
-              {loading ? 'පිවිසෙමින්…' : <>ඇතුළු වන්න/ Login <span className="btn-arrow">→</span></>}
+              {loading ? 'පිවිසෙමින්…' : <>පිවිසෙන්න / Login <span className="btn-arrow">→</span></>}
             </button>
 
             <p className="form-redirect-footer">

@@ -92,13 +92,26 @@
   letter-spacing: 0.2px;
 }
 
-.ayur-left-features-shifted {
+.ayur-features-with-image {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  width: 100%;
+  margin-top: 15px;
+  margin-bottom: 5px;
+  padding-right: 10px;
+  z-index: 2;
+}
+
+.ayur-card-left-visual .ayur-left-features-shifted {
+  flex: 1;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   gap: 14px; 
   z-index: 2;
-  margin-top: 15px; 
-  margin-bottom: 5px;
+  margin-top: 0;
+  margin-bottom: 0;
   padding-left: 20px;
 }
 
@@ -136,31 +149,25 @@
   display: flex;
   flex-direction: column;
   position: relative;
-  z-index: 2;
+  z-index: 3;
   width: 100%;
 }
 
-.ayur-image-lifted-right {
-  width: 100%;
-  display: flex;
-  justify-content: flex-end; 
-  padding-right: 10px;
-  margin-top: -25px; 
-  margin-bottom: 5px;
-}
-
-.ayur-mortar-img {
-  width: 175px;
+.ayur-card-left-visual .ayur-mortar-img {
+  flex: 0 0 110px;
+  width: 170px;
   object-fit: contain;
 }
 
-.ayur-final-sentence {
+.ayur-card-left-visual .ayur-final-sentence {
+  position: relative;
+  z-index: 4;
   font-size: 15px;
   font-weight: 700;
   color: #275417; 
   text-align: center;
   width: 100%;
-  margin-top: -25px; 
+  margin-top: 0;
   letter-spacing: 0.3px;
 }
 
@@ -195,8 +202,8 @@
   margin-bottom: 30px;
 }
 
-.ayur-box-header h2 {
-  font-size: 26px;
+#root .ayur-card-right-white-box .ayur-box-header h2 {
+  font-size: 36px !important;
   color: #333333;
   font-weight: 700;
 }

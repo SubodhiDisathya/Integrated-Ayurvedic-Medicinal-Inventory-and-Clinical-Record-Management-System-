@@ -10,6 +10,19 @@ import './TicketCounter_Patientrecords.css';
 import SidebarTicket from '../components/Sidebar_ticket';
 import heroBanner from '../assets/banner-hero.jpeg';
 
+const getCreatedAtMillis = (createdAt) => {
+  if (createdAt == null || createdAt === '') return null;
+  if (typeof createdAt.toMillis === 'function') return createdAt.toMillis();
+
+  const timestamp = createdAt instanceof Date
+    ? createdAt.getTime()
+    : typeof createdAt === 'number'
+      ? createdAt
+      : Date.parse(createdAt);
+
+  return Number.isNaN(timestamp) ? null : timestamp;
+};
+
 export default function PatientRecords() {
   const [patients, setPatients] = useState([]);
   const [searchTerm, setSearchTerm] = useState('');
@@ -84,10 +97,16 @@ export default function PatientRecords() {
       });
 
       patientsData.sort((a, b) => {
-        if (a.patientId && b.patientId) {
-          return a.patientId.localeCompare(b.patientId, undefined, { numeric: true, sensitivity: 'base' });
+        const aCreatedAt = getCreatedAtMillis(a.createdAt);
+        const bCreatedAt = getCreatedAtMillis(b.createdAt);
+
+        if (aCreatedAt !== null && bCreatedAt !== null && aCreatedAt !== bCreatedAt) {
+          return bCreatedAt - aCreatedAt;
         }
-        return 0;
+        if (aCreatedAt !== null && bCreatedAt === null) return -1;
+        if (aCreatedAt === null && bCreatedAt !== null) return 1;
+
+        return b.patientId.localeCompare(a.patientId, undefined, { numeric: true, sensitivity: 'base' });
       });
 
       setPatients(patientsData);
@@ -184,7 +203,7 @@ export default function PatientRecords() {
               <i className="bi bi-search search-icon"></i>
               <input
                 type="text"
-                placeholder="රෝගී ID, නම හෝ දුරකථන අංකය මගින් සොයන්න..."
+                placeholder="රෝගී අංකය, නම හෝ දුරකථන අංකය මගින් සොයන්න..."
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
               />
@@ -194,12 +213,12 @@ export default function PatientRecords() {
               <table className="patients-table">
                 <thead>
                   <tr>
-                    <th>රෝගී ID</th>
+                    <th>රෝගී අංකය</th>
                     <th>නම</th>
                     <th>වයස</th>
                     <th>ස්ත්‍රී/පුරුෂ</th>
-                    <th>දුරකථනය</th>
-                    <th>අවසාන දිනය</th>
+                    <th>දුරකථන අංකය</th>
+                    <th>පැමිණි අවසාන දිනය</th>
                     <th>ක්‍රියා</th>
                   </tr>
                 </thead>

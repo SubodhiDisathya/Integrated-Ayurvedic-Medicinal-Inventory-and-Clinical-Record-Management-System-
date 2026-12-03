@@ -35,7 +35,7 @@ export default function SidebarTicket() {
           <img src={logoTop} alt="Emblem" className="ticket-brand-logo" />
         </div>
         <h2 className="ticket-brand-title">ජාතික ආයුර්වේද</h2>
-        <p className="ticket-brand-subtitle">ඖෂධ තොග හා රෝගීන් සත්කාරක කළමනාකරණය</p>
+        <p className="ticket-brand-subtitle">ඖෂධ තොග හා රෝගී සත්කාරක කළමනාකරණය</p>
         <span className="ticket-brand-tag">MANAGEMENT SYSTEM</span>
       </div>
 

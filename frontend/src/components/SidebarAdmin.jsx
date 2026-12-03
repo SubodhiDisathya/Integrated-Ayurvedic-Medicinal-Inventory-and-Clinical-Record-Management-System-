@@ -67,7 +67,7 @@ export default function SidebarAdmin() {
           <img src={logoEmblem} alt="Sri Lanka Emblem" className="admin-shared-logo" />
         </div>
         <h2 className="admin-shared-title">ජාතික ආයුර්වේද</h2>
-        <p className="admin-shared-subtitle">ඖෂධ තොග හා රෝගීන් සත්කාරක කළමනාකරණය</p>
+        <p className="admin-shared-subtitle">ඖෂධ තොග හා රෝගී සත්කාරක කළමනාකරණය</p>
         <span className="admin-shared-tag">ADMIN PANEL</span>
       </div>
 

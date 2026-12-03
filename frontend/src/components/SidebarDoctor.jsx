@@ -26,7 +26,7 @@ function SidebarDoc({ className = '' }) {
           <img src={logoEmblem} alt="Sri Lanka Emblem" />
         </div>
         <h2>ජාතික ආයුර්වේද</h2>
-        <p>ඖෂධ තොග හා රෝගීන් සත්කාරක කළමනාකරණය</p>
+        <p>ඖෂධ තොග හා රෝගී සත්කාරක කළමනාකරණය</p>
         <span>MANAGEMENT SYSTEM</span>
       </div>
 

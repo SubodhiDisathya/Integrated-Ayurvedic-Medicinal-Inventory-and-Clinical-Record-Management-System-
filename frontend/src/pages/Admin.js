@@ -4,6 +4,7 @@ import React, { useState, useEffect } from 'react';
 import { db } from '../firebase/firebase';
 import { arrayUnion, collection, doc, deleteDoc, onSnapshot, runTransaction, serverTimestamp, Timestamp, updateDoc, writeBatch } from 'firebase/firestore';
 import { DEFAULT_INVENTORY_THRESHOLD, getLowStockRequestIngredients } from '../utils/inventoryStock';
+import { groupVerifiedIngredientDeliveries } from '../utils/ingredientDeliveries';
 import {
   calculateRecipeProductionEstimate,
   convertIngredientQuantity,
@@ -510,6 +511,15 @@ export default function Admin() {
         const relatedRequestSnapshots = await Promise.all(supplierRequestIds.map((id) =>
           transaction.get(doc(db, 'supplier_requests', id))
         ));
+        const verifiedDeliveryGroup = groupVerifiedIngredientDeliveries(
+          relatedRequestSnapshots.map((snapshot, index) => ({
+            id: supplierRequestIds[index],
+            ...(snapshot.exists() ? snapshot.data() : {}),
+            ...(supplierRequestIds[index] === supplierRequest.id
+              ? { deliveryVerification: { ingredients: verifiedIngredients } }
+              : {})
+          }))
+        ).find((group) => group.id === request.id);
         ingredientAdjustments.forEach((ingredient, index) => {
           const ingredientSnapshot = ingredientSnapshots[index];
           if (ingredientSnapshot.exists()) {
@@ -545,6 +555,33 @@ export default function Admin() {
         const currentProduction = parentData.pharmacyProduction || {};
         const isMedicineRequest = parentData.requestType !== 'ingredient';
         if (isMedicineRequest && currentProduction.status !== 'completed') {
+          const recipeId = parentData.productionEstimate?.recipeId || currentProduction.recipeId;
+          const recipe = medicineRecipes.find((item) => item.id === recipeId) ||
+            DEFAULT_MEDICINE_RECIPES.find((item) => item.id === recipeId);
+          const verifiedEstimate = recipe && verifiedDeliveryGroup
+            ? calculateRecipeProductionEstimate(recipe, verifiedDeliveryGroup.ingredients)
+            : null;
+          const productionEstimate = verifiedEstimate && parentData.productionEstimate
+            ? {
+                ...parentData.productionEstimate,
+                ingredientAmounts: verifiedDeliveryGroup.ingredients.map(({ name, quantity, unit }) => ({
+                  name,
+                  quantity,
+                  unit
+                })),
+                possibleQuantity: verifiedEstimate.possibleQuantity,
+                limitingIngredient: verifiedEstimate.limitingIngredient
+              }
+            : parentData.productionEstimate;
+          const producedQuantity = Number(
+            currentProduction.totalProducedQuantity ?? currentProduction.producedQuantity
+          ) || 0;
+          const expectedQuantity = verifiedEstimate
+            ? Math.max(producedQuantity, verifiedEstimate.possibleQuantity)
+            : Number(currentProduction.expectedQuantity) ||
+              Number(parentData.productionEstimate?.possibleQuantity) ||
+              Number(parentData.quantity) ||
+              0;
           const verifiedDeliveryRequestIds = supplierRequestIds.filter((id, index) =>
             id === supplierRequest.id ||
             (relatedRequestSnapshots[index].exists() &&
@@ -557,15 +594,15 @@ export default function Admin() {
           transaction.update(lowStockRequestRef, {
             status: 'awaiting_pharmacy_production',
             supplierRequestIds,
+            ...(productionEstimate ? { productionEstimate } : {}),
             pharmacyProduction: {
               ...currentProduction,
               status: 'pending',
               itemName: parentData.itemName || parentData.productionEstimate?.medicineName || '',
               itemCode: parentData.itemCode || '',
               packageUnit: parentData.packageUnit || null,
-              expectedQuantity: Number(parentData.productionEstimate?.possibleQuantity) ||
-                Number(parentData.quantity) || 0,
-              recipeId: parentData.productionEstimate?.recipeId || currentProduction.recipeId || null,
+              expectedQuantity,
+              recipeId: recipeId || null,
               deliveryRequestIds,
               dueAt: currentProduction.dueAt || Timestamp.fromDate(new Date(Date.now() + 24 * 60 * 60 * 1000)),
               createdAt: currentProduction.createdAt || serverTimestamp(),
