@@ -193,7 +193,7 @@ export default function LowStockInventory() {
     }, (error) => {
       console.error('Error fetching inventory: ', error);
       setInventory([]);
-      setInventoryError('ඉන්වෙන්ටරි දත්ත ලබාගැනීමට නොහැකි විය.');
+      setInventoryError('ඖෂධ තොග දත්ත ලබාගැනීමට නොහැකි විය.');
       setInventoryLoading(false);
     });
 
@@ -351,7 +351,7 @@ export default function LowStockInventory() {
             </button>
             <div className="ls-user-info">
               <i className="bi bi-person-circle"></i>
-              <span>ෆාමසි කාර්ය මණ්ඩලය</span>
+              <span> ඖෂධශාලා කාර්ය මණ්ඩලය</span>
             </div>
           </div>
         </header>
@@ -366,7 +366,7 @@ export default function LowStockInventory() {
         <div className="ls-body-content">
           <div className="ls-inventory-content">
             <div className="ls-title-area">
-              <h2>🌿 ආයුර්වේද ඖෂධ ඉන්වෙන්ටරිය</h2>
+              <h2>🌿 ආයුර්වේද ඖෂධ තොගය</h2>
               <p>ඖෂධ තොග මට්ටම්, අමුද්‍රව්‍ය සහ කල් ඉකුත් වන දින සජීවීව නිරීක්ෂණය කරන්න.</p>
             </div>
 

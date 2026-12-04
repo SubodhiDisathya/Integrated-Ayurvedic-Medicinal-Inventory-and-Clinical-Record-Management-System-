@@ -153,14 +153,13 @@ export default function Doctorspatient() {
           <div className="patients-header-card">
             <div className="header-left">
               <h2><span className="bar-icon">|</span> අද දින රෝගීන්</h2>
-              <p>අද දින පැමිණි නව සහ පෙර ලියාපදිංචි වූ රෝගීන්ගේ ලැයිස්තුව</p>
+              <p>අද දින පැමිණි නව රෝගීන් සහ පෙර ලියාපදිංචි වූ රෝගීන්ගේ ලැයිස්තුව</p>
             </div>
 
             <div className="search-box">
               <i className="bi bi-search"></i>
               <input
                 type="text"
-                placeholder="නම, අංකය හෝ දුරකථන අංකයෙන් සොයන්න..."
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
               />
@@ -199,7 +198,7 @@ export default function Doctorspatient() {
                   <th style={{ width: '50px', textAlign: 'center' }}>ලබාදී ඇත</th>
                   <th>රෝගී අංකය</th>
                   <th>රෝගියාගේ නම</th>
-                  <th>වයස / ලිංගය</th>
+                  <th>වයස - ස්ත්‍රී/පුරුෂ</th>
                   <th>දුරකථන අංකය</th>
                   <th>ලියාපදිංචි වර්ගය</th>
                   <th>පැමිණි වේලාව</th>

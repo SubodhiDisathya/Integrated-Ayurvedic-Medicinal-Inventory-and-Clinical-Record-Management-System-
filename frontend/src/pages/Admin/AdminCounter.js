@@ -217,7 +217,7 @@ export default function AdminCounter() {
                 <div className="stat-number">{loading ? '...' : stats.totalUsers}</div>
                 <div className="stat-info">
                   <h4>සම්පූර්ණ පරිශීලකයින්</h4>
-                  <p>පද්ධතියේ සමස්තය</p>
+                  <p>සමස්ත පද්ධතිය </p>
                 </div>
               </button>
 

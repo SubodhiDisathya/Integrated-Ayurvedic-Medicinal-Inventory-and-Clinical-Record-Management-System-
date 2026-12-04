@@ -232,9 +232,9 @@ export default function Register() {
                   <span className="field-icon">💼</span>
                   <select name="role" required defaultValue="">
                     <option value="" disabled>භූමිකාව තෝරන්න / Your Role</option>
-                    <option value="ticket_counter">ප්‍රවේශපත්‍ර කවුන්ටරය / Ticket Counter</option>
+                    <option value="ticket_counter">ප්‍රවේශපත්‍ර පුවරුව / Ticket Counter</option>
                     <option value="doctor">වෛද්‍යවරයා / Doctor</option>
-                    <option value="pharmacist">ඖෂධවේදියා / Pharmacist</option>
+                    <option value="pharmacist">ඖෂධශාලා කළමනාකරු/ Pharmacist</option>
                     <option value="supplier">බාහිර සැපයුම්කරු / External Supplier</option>
                     <option value="admin">පරිපාලක / Admin</option>
                   </select>

@@ -128,7 +128,7 @@ export default function PharmacyDashboard() {
           <div className="hero-banner-container">
             <img src={heroBanner} alt="Ayurveda Banner" className="hero-banner-img" />
             <div className="hero-overlay-card">
-              <h1 className="hero-title">ෆාමසි පුවරුව</h1>
+              <h1 className="hero-title">ඖෂධශාලා පුවරුව</h1>
               <p className="hero-subtext">ඖෂධ තොග කළමනාකරණය සහ නිකුත් කිරීම</p>
               <p className="hero-tagline">ආයුර්වේද සුවය ඔබේ ළඟට</p>
             </div>
@@ -140,7 +140,7 @@ export default function PharmacyDashboard() {
               <div className="stat-number">{stats.totalItems}</div>
               <div className="stat-info">
                 <h4>සම්පූර්ණ ඖෂධ</h4>
-                <p>ඉන්වෙන්ටරිය</p>
+                <p>ඖෂධ තොගය</p>
               </div>
             </div>
 
@@ -192,7 +192,7 @@ export default function PharmacyDashboard() {
                   className="quick-action-btn beige"
                   onClick={() => navigate('/pharmacy/inventory')}
                 >
-                  <i className="bi bi-box-seam"></i> ඖෂධ ඉන්වෙන්ටරිය බැලීම
+                  <i className="bi bi-box-seam"></i> ඖෂධ තොගය බැලීම
                 </button>
 
                 <button
@@ -205,7 +205,7 @@ export default function PharmacyDashboard() {
             </div>
 
             <div className="card-box summary-box">
-              <h3><span className="bar-icon">|</span> ඉන්වෙන්ටරි සාරාංශය</h3>
+              <h3><span className="bar-icon">|</span>ඖෂධ තොග සාරාංශය</h3>
               <ul className="summary-items">
                 <li>
                   <span>අද දින නිකුත් කළ වට්ටෝරු</span>

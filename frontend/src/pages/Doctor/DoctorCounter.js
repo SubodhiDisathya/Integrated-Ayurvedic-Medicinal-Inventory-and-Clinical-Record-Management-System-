@@ -1,5 +1,4 @@
 import React, { useState, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
 
 // Firebase Imports
 import { db } from '../../firebase/firebase';
@@ -12,8 +11,6 @@ import './DoctorCounter.css';
 import heroBanner from '../../assets/ayurvedicdoctor.jpg';
 
 export default function DoctorCounter() {
-  const navigate = useNavigate();
-
   // State for Doctor Dashboard Stats
   const [stats, setStats] = useState({
     todayVisits: 0,
@@ -111,7 +108,7 @@ export default function DoctorCounter() {
             <img src={heroBanner} alt="Ayurveda Banner" className="hero-banner-img" />
             <div className="hero-overlay-card">
               <h1 className="hero-title">වෛද්‍ය පුවරුව</h1>
-              <p className="hero-subtext">රෝගී සාකච්ඡාව & ප්‍රතිකාර නිර්දේශ</p>
+              <p className="hero-subtext">රෝගී සාකච්ඡාව සහ ප්‍රතිකාර නිර්දේශ</p>
               <p className="hero-tagline">ආයුර්වේද සුවය ඔබේ ළඟට</p>
             </div>
           </div>
@@ -135,43 +132,13 @@ export default function DoctorCounter() {
             </div>
           </section>
 
-          {/* Lower Grid (Quick Actions & Summary) */}
+          {/* Today Summary */}
           <section className="lower-grid-doctor">
-            {/* Quick Actions */}
-            <div className="card-box quick-actions-box">
-              <h3><span className="bar-icon">|</span> ඉක්මන් ක්‍රියා</h3>
-              <div className="actions-list">
-                <button
-                  className="quick-action-btn beige"
-                  onClick={() => navigate('/doctor/treatment-history')}
-                >
-                  <i className="bi bi-clock-history"></i> ප්‍රතිකාර ඉතිහාසය
-                </button>
-
-                {/* නව බොත්තම 1: බෙහෙත් කවුන්ටරයට යැවීම */}
-                <button
-                  className="quick-action-btn green"
-                  onClick={() => navigate('/doctor/send-to-dispensary')}
-                >
-                  <i className="bi bi-capsule"></i> බෙහෙත් කවුන්ටරයට යැවීම
-                </button>
-
-                {/* නව බොත්තම 2: ප්‍රවේශ පත්‍රයට යැවීම */}
-                <button
-                  className="quick-action-btn blue"
-                  onClick={() => navigate('/doctor/send-to-admission')}
-                >
-                  <i className="bi bi-file-earmark-plus"></i> ප්‍රවේශ පත්‍රයට යැවීම
-                </button>
-              </div>
-            </div>
-
-            {/* Today Summary */}
             <div className="card-box summary-box">
               <h3><span className="bar-icon">|</span> අද සාරාංශය</h3>
               <ul className="summary-items">
                 <li>
-                  <span>සාකච්ඡා සම්පූර්ණ</span>
+                  <span>සම්පූර්ණ සාකච්ඡා </span>
                   <strong className="count">{stats.consultationsCount}</strong>
                 </li>
               </ul>

@@ -287,11 +287,11 @@
 }
 
 /* ==========================================================================
-   Lower Grid (Quick Actions & Summary)
+   Today Summary
    ========================================================================== */
 .lower-grid-doctor {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: 1fr;
   gap: 24px;
 }
 
@@ -316,47 +316,6 @@
 .bar-icon {
   color: #84e3a3;
   font-weight: 900;
-}
-
-.actions-list {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.quick-action-btn {
-  width: 100%;
-  padding: 14px 18px;
-  border-radius: 10px;
-  border: none;
-  font-size: 0.95rem;
-  font-weight: 600;
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  transition: all 0.2s ease;
-}
-
-.quick-action-btn:hover {
-  transform: translateY(-2px);
-  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.05);
-}
-
-/* Quick Action Button Styles */
-.quick-action-btn.beige {
-  background-color: #f7f3eb;
-  color: #2d3748;
-}
-
-.quick-action-btn.green {
-  background-color: #e6f4ea;
-  color: #0b4d3c;
-}
-
-.quick-action-btn.blue {
-  background-color: #e8f4fd;
-  color: #1e40af;
 }
 
 .summary-items {

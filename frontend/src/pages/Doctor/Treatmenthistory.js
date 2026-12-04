@@ -91,7 +91,7 @@ export default function Treatmenthistory() {
       <main className="th-main">
         <header className="top-bar no-print">
           <div className="welcome-msg">
-            <span className="leaf-icon">🍃</span> ප්‍රතිකාර ඉතිහාසය සහ වාර්තා සෙවීම
+            <span className="leaf-icon">🍃</span> රෝගි ප්‍රතිකාර ඉතිහාසය සහ වාර්තා සෙවීම
           </div>
         </header>
 
@@ -139,7 +139,7 @@ export default function Treatmenthistory() {
                   <div>
                     <h2 className="p-title">{selectedPatient.fullName}</h2>
                     <p className="p-sub-info">
-                      ලියාපදිංචි අංකය: <strong>{selectedPatient.patientId}</strong> | වයස: {selectedPatient.age} | ලිංගය: {selectedPatient.gender} | දුරකථනය: {selectedPatient.phone}
+                      රෝගි අංකය: <strong>{selectedPatient.patientId}</strong> | වයස: {selectedPatient.age} |  ස්ත්‍රී/පුරුෂ: {selectedPatient.gender} | දුරකථන අංකය: {selectedPatient.phone}
                     </p>
                     <p className="allergy-alert">
                       ⚠️ අසාත්මිකතා (Allergies): {selectedPatient.allergies}
@@ -147,13 +147,13 @@ export default function Treatmenthistory() {
                   </div>
 
                   <button className="print-btn no-print" onClick={handlePrintReport}>
-                    <i className="bi bi-printer-fill"></i> වාර්තාව Print කරන්න
+                    <i className="bi bi-printer-fill"></i> වාර්තාව මුද්‍රණය කරන්න
                   </button>
                 </div>
 
                 {/* Date Filter Bar */}
                 <div className="date-filter-bar no-print">
-                  <span className="filter-label">🗓️ දින පරාසය අනුව Filter කරන්න:</span>
+                  <span className="filter-label">🗓️ දින පරාසය අනුව වෙන්කර බලන්න:</span>
                   <input
                     type="date"
                     value={startDate}

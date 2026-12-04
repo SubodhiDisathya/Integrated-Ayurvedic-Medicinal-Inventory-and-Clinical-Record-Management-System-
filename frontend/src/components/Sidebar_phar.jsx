@@ -36,7 +36,7 @@ export default function Sidebar_phar() {
     },
     { 
       path: '/pharmacy/inventory', 
-      label: 'ඖෂධ ඉන්වෙන්ටරිය', 
+      label: 'ඖෂධ තොගය', 
       icon: 'bi-box-seam-fill' 
     },
     { 
